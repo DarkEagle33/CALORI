@@ -1,0 +1,15 @@
+{
+  "@@locale": "en",
+  "appTitle": "CALORI",
+  "@appTitle": {
+    "description": "The title of the CALORI mobile application"
+  },
+  "homePlaceholderTitle": "CALORI Foundation Ready",
+  "@homePlaceholderTitle": {
+    "description": "Placeholder title on the initial home shell"
+  },
+  "homePlaceholderSubtitle": "AI-powered Fitness & Nutrition architecture initialized.",
+  "@homePlaceholderSubtitle": {
+    "description": "Placeholder subtitle on the initial home shell"
+  }
+}
