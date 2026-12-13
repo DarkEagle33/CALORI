@@ -67,7 +67,7 @@ class Settings(BaseSettings):
 
     # Commercial Vision Provider API Keys & Model Names (Phase 3.4.5A Readiness)
     GEMINI_API_KEY: str = Field(default="", repr=False)
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-3.8-flash"
     GEMINI_API_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
     OPENAI_API_KEY: str = Field(default="", repr=False)
     OPENAI_MODEL: str = "gpt-6-luna"
@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     KIBO_PROVIDER: str = "mock"
     KIBO_PROVIDER_ENABLED: bool = False
     KIBO_LIVE_CALLS_ENABLED: bool = False
-    KIBO_GEMINI_MODEL: str = "gemini-2.5-flash-lite"
+    KIBO_GEMINI_MODEL: str = "gemini-3.8-flash"
     KIBO_REQUEST_TIMEOUT_SECONDS: float = Field(default=20.0, gt=1.0, le=60.0)
     KIBO_MAX_OUTPUT_TOKENS: int = Field(default=512, ge=64, le=2048)
 

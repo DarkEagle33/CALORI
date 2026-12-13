@@ -28,7 +28,7 @@ Release modundaki iOS uygulaması güvenlik gereği yalnızca **HTTPS** backend 
 
      # Google Gemini (Yemek Fotoğrafı Analizi + Kibo AI Sohbet)
      GEMINI_API_KEY=<GOOGLE_AI_STUDIO_KEY>
-     GEMINI_MODEL=gemini-2.5-flash-lite
+     GEMINI_MODEL=gemini-3.8-flash
      VISION_PROVIDER=gemini
      VISION_PROVIDER_ENABLED=true
      VISION_LIVE_CALLS_ENABLED=true
@@ -36,7 +36,7 @@ Release modundaki iOS uygulaması güvenlik gereği yalnızca **HTTPS** backend 
      KIBO_PROVIDER=gemini
      KIBO_PROVIDER_ENABLED=true
      KIBO_LIVE_CALLS_ENABLED=true
-     KIBO_GEMINI_MODEL=gemini-2.5-flash-lite
+     KIBO_GEMINI_MODEL=gemini-3.8-flash
      ```
    - *(Not: Gemini API anahtarını henüz girmek istemezsen `*_ENABLED=false` bırakabilirsin; anahtarı ekleyip `true` yaptığın anda her iki özellik de otomatik açılır.)*
 
