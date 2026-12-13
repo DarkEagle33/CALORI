@@ -38,3 +38,6 @@ async def get_rls_db_session(
 
 
 RlsDbSessionDep = Annotated[AsyncSession, Depends(get_rls_db_session)]
+
+# Vision recognition dependencies
+from app.services.vision import get_vision_provider, get_vision_rate_limiter  # noqa: E402

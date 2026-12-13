@@ -13,11 +13,25 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-# SQLAlchemy 2.0 AsyncEngine (lazy connection: does not open a socket until a query runs)
+# Optional asyncpg connection arguments for Supabase Supavisor / PgBouncer
+# transaction-mode pooling (port 6543), where prepared statement caching must
+# be disabled (`statement_cache_size = 0`) to avoid DuplicatePreparedStatementError.
+_asyncpg_connect_args: dict[str, object] = (
+    {"statement_cache_size": 0}
+    if settings.DB_POOL_DISABLE_PREPARED_STATEMENTS
+    else {}
+)
+
+# SQLAlchemy 2.0 AsyncEngine (lazy connection: does not open a socket until a query runs).
+# Note: `echo` is bound to `settings.DB_ECHO` (default False), never `settings.DEBUG`,
+# so SQL bind parameters and user PII are never logged to stdout by default.
 engine: AsyncEngine = create_async_engine(
     settings.DATABASE_URL,
-    echo=settings.DEBUG,
+    echo=settings.DB_ECHO,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
     pool_pre_ping=True,
+    connect_args=_asyncpg_connect_args,
     future=True,
 )
 
@@ -46,11 +60,13 @@ async def apply_supabase_rls_context(
     connection pool, setting `request.jwt.claim.sub` and `request.jwt.claim.role` enables
     PostgreSQL RLS policies (such as `auth.uid() = user_id`) to evaluate accurately.
     """
-    await session.execute(
-        text("SELECT set_config('request.jwt.claim.sub', :sub, true)"),
-        {"sub": user_id},
-    )
-    await session.execute(
-        text("SELECT set_config('request.jwt.claim.role', :role, true)"),
-        {"role": role},
-    )
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT set_config('request.jwt.claim.sub', :sub, true)"),
+            {"sub": user_id},
+        )
+        await session.execute(
+            text("SELECT set_config('request.jwt.claim.role', :role, true)"),
+            {"role": role},
+        )

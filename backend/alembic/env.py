@@ -1,22 +1,38 @@
-"""Alembic migration environment configured for SQLAlchemy 2.0 metadata."""
+"""Alembic migration environment configured for SQLAlchemy 2.0 metadata with strict environment isolation.
 
+CALORI Alembic Security Gate:
+- Prevents unintended execution against remote/production databases.
+- Enforces explicit ALEMBIC_TARGET_ENV ('local' or 'production').
+- In 'local' mode: only local hosts (localhost, 127.0.0.1, ::1) or SQLite are allowed.
+  settings.DATABASE_SYNC_URL from .env is NEVER used automatically.
+- In 'production' mode: requires explicit SUPABASE_PROJECT_REF verification ('doegvbywipueeyjromer').
+- Default behavior: FAIL-CLOSED.
+"""
+
+from __future__ import annotations
+
+import logging
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from app.core.config import get_settings
+import app.models  # noqa: F401 — register all 18 CALORI ORM models on Base.metadata
+from app.core.alembic_isolation import resolve_migration_target
 from app.models.base import Base
 
+logger = logging.getLogger("alembic.env")
+
 config = context.config
-settings = get_settings()
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", settings.DATABASE_SYNC_URL)
-
 target_metadata = Base.metadata
+
+# Resolve target URL strictly through the CALORI Alembic Security Gate
+resolved_url, resolved_env = resolve_migration_target(config)
+config.set_main_option("sqlalchemy.url", resolved_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:

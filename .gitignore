@@ -68,3 +68,12 @@ desktop.ini
 *.swp
 *.swo
 *~
+
+# Local Supabase & PostgreSQL 17 Test Stack (S0 / D15)
+supabase/.branches/
+supabase/.temp/
+supabase/.pgdata/
+supabase/*.log
+
+# Temporary Scratch Files
+scratch/

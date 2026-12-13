@@ -1,0 +1,28 @@
+services:
+  calori-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: calori-api:latest
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    environment:
+      APP_ENV: "production"
+      DEBUG: "false"
+      ALLOW_MOCK_VISION: "false"
+      VISION_PROVIDER_ENABLED: "${VISION_PROVIDER_ENABLED:-false}"
+      VISION_LIVE_CALLS_ENABLED: "${VISION_LIVE_CALLS_ENABLED:-false}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

@@ -1,0 +1,243 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
+
+import '../../features/profile/domain/profile_settings_models.dart';
+
+/// Abstract port for scheduling and cancelling local device reminders.
+abstract interface class LocalNotificationServicePort {
+  Future<void> syncPreferences(
+    NotificationPreferences preferences, {
+    required String languageCode,
+  });
+
+  Future<void> cancelAll();
+}
+
+/// Real iOS & Android local notification scheduler backed by
+/// `flutter_local_notifications` and `timezone`.
+///
+/// Gracefully no-ops on unsupported platforms (web, desktop, or headless tests).
+class DeviceLocalNotificationService implements LocalNotificationServicePort {
+  DeviceLocalNotificationService({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+
+  final FlutterLocalNotificationsPlugin _plugin;
+  bool _initialized = false;
+
+  static const int _mealReminderId = 1001;
+  static const int _waterReminderId = 1002;
+  static const int _workoutReminderId = 1003;
+  static const int _progressReminderId = 1004;
+  static const int _kiboReminderId = 1005;
+
+  bool get _isSupportedPlatform {
+    if (kIsWeb) return false;
+    return Platform.isIOS || Platform.isAndroid;
+  }
+
+  Future<bool> _ensureInitialized() async {
+    if (!_isSupportedPlatform) return false;
+    if (_initialized) return true;
+
+    try {
+      tz.initializeTimeZones();
+
+      const androidSettings = AndroidInitializationSettings(
+        '@mipmap/ic_launcher',
+      );
+      const darwinSettings = DarwinInitializationSettings(
+        requestAlertPermission: true,
+        requestBadgePermission: true,
+        requestSoundPermission: true,
+      );
+      const initSettings = InitializationSettings(
+        android: androidSettings,
+        iOS: darwinSettings,
+      );
+
+      await _plugin.initialize(initSettings);
+
+      if (Platform.isIOS) {
+        await _plugin
+            .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin
+            >()
+            ?.requestPermissions(alert: true, badge: true, sound: true);
+      } else if (Platform.isAndroid) {
+        await _plugin
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >()
+            ?.requestNotificationsPermission();
+      }
+
+      _initialized = true;
+      return true;
+    } catch (e) {
+      debugPrint('[LocalNotificationService] Initialization skipped: $e');
+      return false;
+    }
+  }
+
+  tz.TZDateTime _nextDailyInstance(int hour, int minute) {
+    final now = tz.TZDateTime.now(tz.local);
+    var scheduled = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      hour,
+      minute,
+    );
+    if (scheduled.isBefore(now)) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    return scheduled;
+  }
+
+  NotificationDetails _details({
+    required String channelId,
+    required String channelName,
+  }) {
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        channelId,
+        channelName,
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
+      ),
+      iOS: const DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
+  }
+
+  Future<void> _scheduleOrCancel({
+    required int id,
+    required bool enabled,
+    required int hour,
+    required int minute,
+    required String title,
+    required String body,
+    required String channelId,
+    required String channelName,
+  }) async {
+    if (!enabled) {
+      await _plugin.cancel(id);
+      return;
+    }
+
+    await _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      _nextDailyInstance(hour, minute),
+      _details(channelId: channelId, channelName: channelName),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      matchDateTimeComponents: DateTimeComponents.time,
+    );
+  }
+
+  @override
+  Future<void> syncPreferences(
+    NotificationPreferences preferences, {
+    required String languageCode,
+  }) async {
+    final ready = await _ensureInitialized();
+    if (!ready) return;
+
+    final isTr = languageCode.toLowerCase().startsWith('tr');
+
+    try {
+      await _scheduleOrCancel(
+        id: _mealReminderId,
+        enabled: preferences.mealRemindersEnabled,
+        hour: 13,
+        minute: 0,
+        title: isTr ? 'Öğün Kaydı Hatırlatıcısı' : 'Meal Logging Reminder',
+        body: isTr
+            ? 'Öğünlerini kaydedip günlük kalori ve makro takibini güncel tut.'
+            : 'Log your meals to keep your daily calories and macros accurate.',
+        channelId: 'calori_meals',
+        channelName: isTr ? 'Öğün Hatırlatıcıları' : 'Meal Reminders',
+      );
+
+      await _scheduleOrCancel(
+        id: _waterReminderId,
+        enabled: preferences.waterRemindersEnabled,
+        hour: 15,
+        minute: 30,
+        title: isTr ? 'Su İçme Hatırlatıcısı' : 'Hydration Reminder',
+        body: isTr
+            ? 'Bir bardak su içmeyi ve su takibini güncellemeyi unutma.'
+            : 'Take a moment to drink water and log your hydration.',
+        channelId: 'calori_water',
+        channelName: isTr ? 'Su Hatırlatıcıları' : 'Hydration Reminders',
+      );
+
+      await _scheduleOrCancel(
+        id: _workoutReminderId,
+        enabled: preferences.workoutRemindersEnabled,
+        hour: 18,
+        minute: 0,
+        title: isTr ? 'Antrenman & Hareket Zamanı' : 'Workout & Activity Check-in',
+        body: isTr
+            ? 'Bugünkü antrenmanını veya yürüyüşünü CALORI\'ye ekle.'
+            : 'Log today\'s workout or daily movement in CALORI.',
+        channelId: 'calori_workout',
+        channelName: isTr ? 'Antrenman Hatırlatıcıları' : 'Workout Reminders',
+      );
+
+      await _scheduleOrCancel(
+        id: _progressReminderId,
+        enabled: preferences.progressSummariesEnabled,
+        hour: 20,
+        minute: 30,
+        title: isTr ? 'Günlük İlerleme Özeti' : 'Daily Progress Check-in',
+        body: isTr
+            ? 'Günün özetini kontrol et ve hedeflerindeki ilerlemeni gör.'
+            : 'Review your daily summary and check your goal progress.',
+        channelId: 'calori_progress',
+        channelName: isTr ? 'İlerleme Özetleri' : 'Progress Summaries',
+      );
+
+      await _scheduleOrCancel(
+        id: _kiboReminderId,
+        enabled: preferences.kiboNotificationsEnabled,
+        hour: 19,
+        minute: 30,
+        title: 'Kibo',
+        body: isTr
+            ? 'Bugün nasıl geçti? İstersen gününü birlikte değerlendirebiliriz.'
+            : 'How did today go? Tap to review your day with Kibo.',
+        channelId: 'calori_kibo',
+        channelName: isTr ? 'Kibo Bildirimleri' : 'Kibo Notifications',
+      );
+    } catch (e) {
+      debugPrint('[LocalNotificationService] Scheduling error: $e');
+    }
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    if (!_isSupportedPlatform || !_initialized) return;
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {}
+  }
+}
+
+/// Riverpod provider for local notification scheduling.
+final localNotificationServiceProvider = Provider<LocalNotificationServicePort>(
+  (ref) => DeviceLocalNotificationService(),
+);

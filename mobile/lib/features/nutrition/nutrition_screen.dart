@@ -1,0 +1,820 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/config/app_config.dart';
+import '../../core/localization/app_localizations.dart';
+import '../../core/theme/calori_theme_palette.dart';
+import '../../core/widgets/premium_section_card.dart';
+import '../auth/application/auth_controller.dart';
+import '../companion/domain/companion_models.dart';
+import '../companion/presentation/kibo_companion_banner.dart';
+import 'application/image_acquisition_controller.dart';
+import 'application/nutrition_controller.dart';
+import 'domain/image_acquisition_models.dart';
+import 'domain/nutrition_models.dart';
+import 'presentation/ai_photo_analysis_sheet.dart';
+import 'presentation/food_search_sheet.dart';
+
+/// Complete Nutrition Dashboard, Food Diary, Macronutrient Tracker, and AI Meal Photo Analysis screen.
+class NutritionScreen extends ConsumerWidget {
+  const NutritionScreen({super.key});
+
+  Future<void> _openFoodSearchSheet(
+    BuildContext context, {
+    MealCategory initialCategory = MealCategory.breakfast,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FoodSearchSheet(initialCategory: initialCategory),
+    );
+  }
+
+  Future<void> _openEditMealItemSheet(
+    BuildContext context,
+    MealItem item,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => EditMealItemSheet(item: item),
+    );
+  }
+
+  Future<void> _triggerAiPhotoAnalysis(
+    BuildContext context,
+    WidgetRef ref, {
+    required String sourceType,
+  }) async {
+    final controller = ref.read(nutritionControllerProvider.notifier);
+    final imageController =
+        ref.read(imageAcquisitionControllerProvider.notifier);
+    final isDevMode =
+        ref.read(caloriDevelopmentModeProvider) && !kReleaseMode;
+
+    final source = sourceType.toLowerCase().contains('camera')
+        ? ImageAcquisitionSource.camera
+        : ImageAcquisitionSource.gallery;
+
+    // Trigger platform image acquisition and local sanitization
+    final acquisitionFuture = imageController.acquireImage(source);
+
+    // In development mode, also trigger the simulated estimate so mock testing flows remain intact
+    Future<void>? analysisFuture;
+    if (isDevMode) {
+      analysisFuture = controller.startAiPhotoAnalysis(
+        sourceType: sourceType,
+        targetCategory: MealCategory.lunch,
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const AiPhotoAnalysisSheet(),
+    );
+
+    await acquisitionFuture;
+    if (analysisFuture != null) {
+      await analysisFuture;
+    }
+  }
+
+  IconData _iconForCategory(MealCategory category) {
+    switch (category) {
+      case MealCategory.breakfast:
+        return Icons.wb_sunny_outlined;
+      case MealCategory.lunch:
+        return Icons.lunch_dining_outlined;
+      case MealCategory.dinner:
+        return Icons.dinner_dining_outlined;
+      case MealCategory.snacks:
+        return Icons.apple_outlined;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDevMode = ref.watch(caloriDevelopmentModeProvider) && !kReleaseMode;
+    final authState = ref.watch(authControllerProvider);
+    if (!isDevMode && !authState.isAuthenticated) {
+      return const SizedBox.shrink();
+    }
+
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+    final languageCode = Localizations.localeOf(context).languageCode;
+
+    final state = ref.watch(nutritionControllerProvider);
+    final controller = ref.read(nutritionControllerProvider.notifier);
+    final summary = state.dailySummary;
+    final totals = summary.dailyTotals;
+    final calorieTarget = summary.optionalCalorieTargetKcal;
+    final remainingCalories = summary.remainingCaloriesKcal;
+
+    return ListView(
+      key: const PageStorageKey<String>('shell_tab_nutrition'),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        const KiboCompanionBanner(
+          screenContext: KiboCompanionContext.nutrition,
+        ),
+        const SizedBox(height: 12),
+
+        // Date Selector & Dev Badge Bar
+        Container(
+          key: const ValueKey('nutrition_date_selector_card'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: tokens?.cardSurface ?? colorScheme.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+            ),
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                key: const ValueKey('nutrition_prev_day_button'),
+                tooltip: l10n.nutritionDatePrevTooltip,
+                onPressed: controller.selectPreviousDay,
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      state.selectedDateKey,
+                      key: const ValueKey('nutrition_selected_date_text'),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (isDevMode)
+                      Text(
+                        l10n.nutritionDevMockBadge,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 10,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('nutrition_today_button'),
+                onPressed: controller.selectReferenceToday,
+                child: Text(l10n.nutritionDateToday),
+              ),
+              IconButton(
+                key: const ValueKey('nutrition_next_day_button'),
+                tooltip: l10n.nutritionDateNextTooltip,
+                onPressed: controller.selectNextDay,
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Logging Status & Calibration Integrity Card
+        _NutritionLoggingStatusCard(
+          summary: summary,
+          controller: controller,
+          l10n: l10n,
+          tokens: tokens,
+          colorScheme: colorScheme,
+          theme: theme,
+        ),
+        const SizedBox(height: 12),
+
+        // 1. Daily Meal Overview & Macronutrient Dashboard
+        PremiumSectionCard(
+          leadingIcon: Icons.restaurant_menu_rounded,
+          title: l10n.nutritionOverviewTitle,
+          subtitle: l10n.nutritionMealsLoggedCount(
+            summary.categoriesWithEntriesCount,
+          ),
+          trailing: FilledButton.icon(
+            key: const ValueKey('nutrition_open_search_button'),
+            onPressed: () => _openFoodSearchSheet(context),
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+            label: Text(l10n.nutritionLogFoodAction),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Calorie intake vs Optional Target
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens?.mutedSurface ??
+                      colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 8,
+                      children: [
+                        _MetricStatColumn(
+                          label: l10n.nutritionCalorieConsumedLabel,
+                          value:
+                              '${totals.caloriesKcal.toStringAsFixed(1)} kcal',
+                          valueKey: const ValueKey(
+                            'nutrition_daily_calories_value',
+                          ),
+                          valueColor: colorScheme.primary,
+                        ),
+                        if (calorieTarget != null) ...[
+                          _MetricStatColumn(
+                            label: l10n.nutritionCalorieTargetLabel,
+                            value: '${calorieTarget.toStringAsFixed(0)} kcal',
+                            valueKey: const ValueKey(
+                              'nutrition_daily_target_value',
+                            ),
+                          ),
+                          if (remainingCalories != null)
+                            _MetricStatColumn(
+                              label: remainingCalories >= 0
+                                  ? l10n.nutritionCalorieRemainingLabel
+                                  : l10n.nutritionCalorieOverTargetLabel,
+                              value:
+                                  '${remainingCalories.abs().toStringAsFixed(1)} kcal',
+                              valueKey: const ValueKey(
+                                'nutrition_daily_remaining_value',
+                              ),
+                              valueColor: remainingCalories >= 0
+                                  ? colorScheme.secondary
+                                  : colorScheme.tertiary,
+                            ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (calorieTarget == null)
+                      Text(
+                        l10n.nutritionNoTargetSetNote,
+                        key: const ValueKey('nutrition_no_target_note'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    if (isDevMode) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const ValueKey(
+                            'nutrition_toggle_sample_target_button',
+                          ),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                          ),
+                          onPressed: controller.toggleDevSampleTarget,
+                          icon: Icon(
+                            calorieTarget == null
+                                ? Icons.flag_outlined
+                                : Icons.clear_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            calorieTarget == null
+                                ? l10n.nutritionToggleSampleTargetAction
+                                : l10n.nutritionClearSampleTargetAction,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Macronutrient Pills (Protein, Carbs, Fat)
+              Row(
+                children: [
+                  Expanded(
+                    child: _MacroSummaryTile(
+                      tileKey: const ValueKey('nutrition_macro_protein_tile'),
+                      label: l10n.homeMacroProtein,
+                      grams: totals.proteinGrams,
+                      targetGrams: summary.optionalProteinTargetGrams,
+                      accentColor: tokens?.macroProtein ?? colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _MacroSummaryTile(
+                      tileKey: const ValueKey('nutrition_macro_carbs_tile'),
+                      label: l10n.homeMacroCarbs,
+                      grams: totals.carbsGrams,
+                      accentColor: tokens?.macroCarbs ?? colorScheme.secondary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _MacroSummaryTile(
+                      tileKey: const ValueKey('nutrition_macro_fat_tile'),
+                      label: l10n.homeMacroFat,
+                      grams: totals.fatGrams,
+                      accentColor: tokens?.macroFat ?? colorScheme.tertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 2. Water Intake Entry Point
+        PremiumSectionCard(
+          leadingIcon: Icons.water_drop_outlined,
+          title: l10n.nutritionWaterSectionTitle,
+          subtitle: l10n.nutritionWaterSectionSubtitle,
+          trailing: Text(
+            '${summary.waterIntakeMl} ml',
+            key: const ValueKey('nutrition_water_intake_value'),
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: tokens?.hydrationAccent ?? colorScheme.primary,
+            ),
+          ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                key: const ValueKey('nutrition_water_add_250_button'),
+                onPressed: controller.addWater250Ml,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(l10n.nutritionWaterAdd250Action),
+              ),
+              OutlinedButton(
+                key: const ValueKey('nutrition_water_reset_button'),
+                onPressed: controller.resetWaterIntake,
+                child: Text(l10n.nutritionWaterResetAction),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 3. AI Food Photo Analysis Entry Card
+        PremiumSectionCard(
+          leadingIcon: Icons.camera_alt_outlined,
+          title: l10n.nutritionAiPhotoCardTitle,
+          subtitle: l10n.nutritionAiPhotoCardSubtitle,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                key: const ValueKey('nutrition_ai_camera_button'),
+                onPressed: () => _triggerAiPhotoAnalysis(
+                  context,
+                  ref,
+                  sourceType: 'Camera',
+                ),
+                icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                label: Text(l10n.nutritionAiCameraAction),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('nutrition_ai_gallery_button'),
+                onPressed: () => _triggerAiPhotoAnalysis(
+                  context,
+                  ref,
+                  sourceType: 'Gallery',
+                ),
+                icon: const Icon(Icons.photo_library_outlined, size: 18),
+                label: Text(l10n.nutritionAiGalleryAction),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 4. Four Meal Categories (Breakfast, Lunch, Dinner, Snacks)
+        for (final meal in summary.orderedMeals) ...[
+          PremiumSectionCard(
+            key: ValueKey('meal_category_card_${meal.category.name}'),
+            leadingIcon: _iconForCategory(meal.category),
+            title: localizedMealCategoryName(l10n, meal.category),
+            subtitle:
+                '${meal.totals.caloriesKcal.toStringAsFixed(1)} kcal • '
+                'P ${meal.totals.proteinGrams.toStringAsFixed(1)}g • '
+                'C ${meal.totals.carbsGrams.toStringAsFixed(1)}g • '
+                'F ${meal.totals.fatGrams.toStringAsFixed(1)}g',
+            trailing: IconButton(
+              key: ValueKey('add_food_to_${meal.category.name}_button'),
+              tooltip: l10n.nutritionLogFoodAction,
+              onPressed: () => _openFoodSearchSheet(
+                context,
+                initialCategory: meal.category,
+              ),
+              icon: Icon(
+                Icons.add_circle_outline_rounded,
+                color: colorScheme.primary,
+              ),
+            ),
+            child: meal.isEmpty
+                ? Padding(
+                    key: ValueKey('empty_meal_state_${meal.category.name}'),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      l10n.nutritionCategoryEmptyState,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  )
+                : Column(
+                    children: [
+                      for (final item in meal.confirmedItems)
+                        Container(
+                          key: ValueKey('meal_item_tile_${item.id}'),
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens?.mutedSurface ??
+                                colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.food.localizedName(languageCode),
+                                      style:
+                                          theme.textTheme.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${item.portionGrams.toStringAsFixed(0)} g • '
+                                      '${item.calculatedNutrition.caloriesKcal.toStringAsFixed(1)} kcal • '
+                                      'P ${item.calculatedNutrition.proteinGrams.toStringAsFixed(1)}g • '
+                                      'C ${item.calculatedNutrition.carbsGrams.toStringAsFixed(1)}g • '
+                                      'F ${item.calculatedNutrition.fatGrams.toStringAsFixed(1)}g',
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                key: ValueKey('edit_meal_item_${item.id}'),
+                                tooltip: l10n.nutritionEditItemTooltip,
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    _openEditMealItemSheet(context, item),
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 18,
+                                ),
+                              ),
+                              IconButton(
+                                key: ValueKey('delete_meal_item_${item.id}'),
+                                tooltip: l10n.nutritionDeleteItemTooltip,
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    controller.deleteMealItem(item.id),
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
+                                  color: colorScheme.error,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+}
+
+class _MetricStatColumn extends StatelessWidget {
+  const _MetricStatColumn({
+    required this.label,
+    required this.value,
+    this.valueKey,
+    this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final Key? valueKey;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          key: valueKey,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: valueColor ?? colorScheme.onSurface,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MacroSummaryTile extends StatelessWidget {
+  const _MacroSummaryTile({
+    required this.tileKey,
+    required this.label,
+    required this.grams,
+    required this.accentColor,
+    this.targetGrams,
+  });
+
+  final Key tileKey;
+  final String label;
+  final double grams;
+  final Color accentColor;
+  final double? targetGrams;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final valueText = targetGrams != null
+        ? '${grams.toStringAsFixed(1)} / ${targetGrams!.toStringAsFixed(0)} g'
+        : '${grams.toStringAsFixed(1)} g';
+
+    return Container(
+      key: tileKey,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: accentColor.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: accentColor.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            valueText,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: colorScheme.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NutritionLoggingStatusCard extends StatelessWidget {
+  const _NutritionLoggingStatusCard({
+    required this.summary,
+    required this.controller,
+    required this.l10n,
+    required this.tokens,
+    required this.colorScheme,
+    required this.theme,
+  });
+
+  final DailyNutritionSummary summary;
+  final NutritionController controller;
+  final AppLocalizations l10n;
+  final CaloriThemeTokens? tokens;
+  final ColorScheme colorScheme;
+  final ThemeData theme;
+
+  Color _statusColor() {
+    switch (summary.loggingStatus) {
+      case 'completed':
+        return Colors.green.shade700;
+      case 'partial':
+        return Colors.amber.shade800;
+      case 'confirmed_zero':
+        return Colors.indigo.shade600;
+      case 'no_records':
+      default:
+        return colorScheme.outline;
+    }
+  }
+
+  IconData _statusIcon() {
+    switch (summary.loggingStatus) {
+      case 'completed':
+        return Icons.check_circle_rounded;
+      case 'partial':
+        return Icons.timelapse_rounded;
+      case 'confirmed_zero':
+        return Icons.nightlight_round;
+      case 'no_records':
+      default:
+        return Icons.radio_button_unchecked_rounded;
+    }
+  }
+
+  String _statusLabel() {
+    switch (summary.loggingStatus) {
+      case 'completed':
+        return l10n.nutritionStatusBadgeCompleted;
+      case 'partial':
+        return l10n.nutritionStatusBadgePartial;
+      case 'confirmed_zero':
+        return l10n.nutritionStatusBadgeConfirmedZero;
+      case 'no_records':
+      default:
+        return l10n.nutritionStatusBadgeNoRecords;
+    }
+  }
+
+  String _statusExplanation() {
+    switch (summary.loggingStatus) {
+      case 'completed':
+        return l10n.nutritionStatusExplanationCompleted;
+      case 'partial':
+        return l10n.nutritionStatusExplanationPartial;
+      case 'confirmed_zero':
+        return l10n.nutritionStatusExplanationConfirmedZero;
+      case 'no_records':
+      default:
+        return l10n.nutritionStatusExplanationNoRecords;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColor = _statusColor();
+
+    return Container(
+      key: const ValueKey('nutrition_logging_status_card'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tokens?.cardSurface ?? colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(_statusIcon(), color: statusColor, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.nutritionStatusCardTitle,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Container(
+                key: const ValueKey('nutrition_status_badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+                ),
+                child: Text(
+                  _statusLabel(),
+                  key: const ValueKey('nutrition_status_badge_text'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: statusColor,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _statusExplanation(),
+            key: const ValueKey('nutrition_status_explanation_text'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (summary.isPartial)
+                FilledButton.icon(
+                  key: const ValueKey('nutrition_complete_day_button'),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () async {
+                    final ok = await controller.completeDay();
+                    if (!ok && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(l10n.nutritionEmptyDayCannotCompleteError),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.check_rounded, size: 16),
+                  label: Text(l10n.nutritionCompleteDayAction),
+                ),
+              if (summary.isCompleted)
+                OutlinedButton.icon(
+                  key: const ValueKey('nutrition_reopen_day_button'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => controller.reopenDay(),
+                  icon: const Icon(Icons.lock_open_rounded, size: 16),
+                  label: Text(l10n.nutritionReopenDayAction),
+                ),
+              if (summary.isNoRecords)
+                OutlinedButton.icon(
+                  key: const ValueKey('nutrition_confirm_zero_button'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () async {
+                    final ok = await controller.confirmZeroIntake();
+                    if (!ok && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(l10n.nutritionMealsExistCannotConfirmZeroError),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.nightlight_round, size: 16),
+                  label: Text(l10n.nutritionConfirmZeroAction),
+                ),
+              if (summary.isConfirmedZero)
+                OutlinedButton.icon(
+                  key: const ValueKey('nutrition_revoke_zero_button'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => controller.clearFasting(),
+                  icon: const Icon(Icons.clear_rounded, size: 16),
+                  label: Text(l10n.nutritionRevokeZeroAction),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

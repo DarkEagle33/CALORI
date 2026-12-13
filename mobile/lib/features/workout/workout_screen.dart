@@ -1,0 +1,407 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/config/app_config.dart';
+import '../../core/localization/app_localizations.dart';
+import '../../core/theme/calori_theme_palette.dart';
+import '../../core/widgets/premium_section_card.dart';
+import '../auth/application/auth_controller.dart';
+import '../companion/domain/companion_models.dart';
+import '../companion/presentation/kibo_companion_banner.dart';
+import 'application/workout_controller.dart';
+import 'domain/workout_models.dart';
+import 'presentation/exercise_catalog_sheet.dart';
+import 'presentation/workout_history_detail_sheet.dart';
+import 'presentation/workout_logger_sheet.dart';
+
+/// Complete Workout Dashboard, Exercise Catalog entry, Active Workout Logger,
+/// Personal Records, and Date-Organized Workout History screen.
+class WorkoutScreen extends ConsumerWidget {
+  const WorkoutScreen({super.key});
+
+  Future<void> _startOrResumeWorkout(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    ref.read(workoutControllerProvider.notifier).startOrResumeWorkoutSession();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const WorkoutLoggerSheet(),
+    );
+  }
+
+  Future<void> _openExerciseCatalog(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const ExerciseCatalogSheet(),
+    );
+  }
+
+  Future<void> _openWorkoutDetails(
+    BuildContext context,
+    WorkoutSession session,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => WorkoutHistoryDetailSheet(session: session),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDevMode = ref.watch(caloriDevelopmentModeProvider) && !kReleaseMode;
+    final authState = ref.watch(authControllerProvider);
+    if (!isDevMode && !authState.isAuthenticated) {
+      return const SizedBox.shrink();
+    }
+
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+    final languageCode = Localizations.localeOf(context).languageCode;
+
+    final state = ref.watch(workoutControllerProvider);
+    final controller = ref.read(workoutControllerProvider.notifier);
+    final weekly = state.weeklySummary;
+    final today = state.todaySummary;
+    final hasActiveSession = state.activeSession != null;
+
+    final todaySubtitle = today.totalSessions > 0
+        ? l10n.workoutTodaySummaryCompleted(
+            today.totalCompletedSets,
+            today.totalVolumeKg.toStringAsFixed(1),
+          )
+        : l10n.workoutTodaySummaryNone;
+
+    return ListView(
+      key: const PageStorageKey<String>('shell_tab_workout'),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        const KiboCompanionBanner(
+          screenContext: KiboCompanionContext.workout,
+        ),
+        const SizedBox(height: 12),
+
+        if (isDevMode) ...[
+          // Development Mock Data Banner
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: tokens?.cardSurface ?? colorScheme.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.science_outlined,
+                  size: 16,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.workoutDevMockBadge,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // 1. Today's Workout Summary + Start / Resume Workout Action
+        PremiumSectionCard(
+          leadingIcon: Icons.fitness_center_rounded,
+          title: l10n.workoutSummaryTitle,
+          subtitle: todaySubtitle,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('workout_start_or_resume_button'),
+                onPressed: () => _startOrResumeWorkout(context, ref),
+                icon: Icon(
+                  hasActiveSession
+                      ? Icons.play_circle_fill_rounded
+                      : Icons.play_arrow_rounded,
+                  size: 20,
+                ),
+                label: Text(
+                  hasActiveSession
+                      ? l10n.workoutContinueAction
+                      : l10n.workoutStartAction,
+                ),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('workout_browse_catalog_button'),
+                onPressed: () => _openExerciseCatalog(context),
+                icon: const Icon(Icons.search_rounded, size: 18),
+                label: Text(l10n.workoutBrowseCatalogAction),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 2. Weekly Workout Activity Overview
+        PremiumSectionCard(
+          leadingIcon: Icons.bar_chart_rounded,
+          title: l10n.workoutWeeklyOverviewTitle,
+          subtitle: l10n.workoutWeeklyOverviewSubtitle,
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _WorkoutStatChip(
+                chipKey: const ValueKey('workout_stat_sessions'),
+                label: l10n.workoutMetricSessions,
+                value: '${weekly.totalSessions}',
+              ),
+              _WorkoutStatChip(
+                chipKey: const ValueKey('workout_stat_duration'),
+                label: l10n.workoutMetricDuration,
+                value: '${weekly.totalDurationMinutes} min',
+              ),
+              _WorkoutStatChip(
+                chipKey: const ValueKey('workout_stat_sets'),
+                label: l10n.workoutMetricCompletedSets,
+                value: '${weekly.totalCompletedSets}',
+              ),
+              _WorkoutStatChip(
+                chipKey: const ValueKey('workout_stat_exercises'),
+                label: l10n.workoutMetricExercises,
+                value: '${weekly.uniqueExerciseCount}',
+              ),
+              _WorkoutStatChip(
+                chipKey: const ValueKey('workout_stat_volume'),
+                label: l10n.workoutMetricTotalVolume,
+                value: '${weekly.totalVolumeKg.toStringAsFixed(1)} kg',
+              ),
+              _WorkoutStatChip(
+                chipKey: const ValueKey('workout_stat_reps'),
+                label: l10n.workoutMetricTotalReps,
+                value: '${weekly.totalCompletedReps}',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 3. Personal Records (PRs)
+        PremiumSectionCard(
+          leadingIcon: Icons.emoji_events_outlined,
+          title: l10n.workoutPersonalRecordsTitle,
+          subtitle: l10n.workoutPersonalRecordsSubtitle,
+          child: state.personalRecords.isEmpty
+              ? Padding(
+                  key: const ValueKey('workout_prs_empty_state'),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    l10n.workoutPersonalRecordsEmpty,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final pr in state.personalRecords.values)
+                      Container(
+                        key: ValueKey('workout_pr_tile_${pr.exerciseId}'),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: tokens?.mutedSurface ??
+                              colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    pr.localizedExerciseName(languageCode),
+                                    style:
+                                        theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${l10n.workoutPrDirectBadge}: '
+                                    '${pr.maxWeightKg.toStringAsFixed(1)} kg × ${pr.repsAtMaxWeight} '
+                                    '(${pr.maxSetVolumeKg.toStringAsFixed(1)} kg vol) • '
+                                    '${pr.achievedDateKey}',
+                                    style:
+                                        theme.textTheme.labelSmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${l10n.workoutPrEstimated1RmLabel}: '
+                                '${pr.estimatedOneRepMaxKg.toStringAsFixed(1)} kg',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.primary,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 12),
+
+        // 4. Recent Workout History (Date-Organized)
+        PremiumSectionCard(
+          leadingIcon: Icons.history_rounded,
+          title: l10n.workoutHistorySectionTitle,
+          subtitle: l10n.workoutHistorySectionSubtitle,
+          trailing: isDevMode
+              ? TextButton(
+                  key: const ValueKey('workout_toggle_sample_history_button'),
+                  onPressed: controller.toggleSampleHistory,
+                  child: Text(
+                    state.completedSessions.isEmpty
+                        ? l10n.workoutToggleSampleHistoryAction
+                        : l10n.workoutClearSampleHistoryAction,
+                  ),
+                )
+              : null,
+          child: state.completedSessions.isEmpty
+              ? Padding(
+                  key: const ValueKey('workout_history_empty_state'),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    l10n.workoutHistoryEmptyState,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final session in state.completedSessions)
+                      Padding(
+                        key: ValueKey('workout_history_tile_${session.id}'),
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: tokens?.mutedSurface ??
+                              colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(12),
+                          child: ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            onTap: () => _openWorkoutDetails(context, session),
+                            title: Text(
+                              '${session.dateKey} • ${session.localizedTitle(languageCode)}',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${session.durationMinutes} min • '
+                              '${session.exerciseCount} ${l10n.workoutMetricExercises.toLowerCase()} • '
+                              '${session.totalCompletedSets} ${l10n.workoutMetricCompletedSets.toLowerCase()} • '
+                              '${session.totalVolumeKg.toStringAsFixed(1)} kg',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WorkoutStatChip extends StatelessWidget {
+  const _WorkoutStatChip({
+    required this.chipKey,
+    required this.label,
+    required this.value,
+  });
+
+  final Key chipKey;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+
+    return Container(
+      key: chipKey,
+      width: 102,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: tokens?.mutedSurface ?? colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: colorScheme.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

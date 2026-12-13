@@ -1,0 +1,87 @@
+name: Build CALORI iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: 'App version name (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+      build_number:
+        description: 'Build number (e.g. 1)'
+        required: false
+        default: '1'
+
+jobs:
+  build_ios_ipa:
+    name: Build Unsigned iOS Release IPA
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Verify required release secrets
+        shell: bash
+        env:
+          CALORI_API_BASE_URL: ${{ secrets.CALORI_API_BASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [[ -z "$CALORI_API_BASE_URL" || -z "$SUPABASE_URL" || -z "$SUPABASE_ANON_KEY" ]]; then
+            echo "ERROR: Missing required GitHub repository secrets:"
+            echo "  - CALORI_API_BASE_URL (https://your-backend.onrender.com)"
+            echo "  - SUPABASE_URL (https://your-project.supabase.co)"
+            echo "  - SUPABASE_ANON_KEY (your-public-anon-key)"
+            exit 1
+          fi
+
+      - name: Install Flutter dependencies
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Install CocoaPods dependencies
+        working-directory: mobile/ios
+        run: |
+          if [ -f Podfile ]; then
+            pod install --repo-update
+          fi
+
+      - name: Build unsigned iOS Release bundle
+        working-directory: mobile
+        env:
+          CALORI_API_BASE_URL: ${{ secrets.CALORI_API_BASE_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_AUTH_REDIRECT_URL: ${{ secrets.SUPABASE_AUTH_REDIRECT_URL || 'com.calori.app://auth-callback' }}
+        run: |
+          flutter build ios --release --no-codesign \
+            --build-name="${{ inputs.build_name }}" \
+            --build-number="${{ inputs.build_number }}" \
+            --dart-define=CALORI_DEVELOPMENT_MODE=false \
+            --dart-define=CALORI_API_BASE_URL="$CALORI_API_BASE_URL" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            --dart-define=SUPABASE_AUTH_REDIRECT_URL="$SUPABASE_AUTH_REDIRECT_URL"
+
+      - name: Package unsigned IPA for Sideloadly / AltStore
+        working-directory: mobile
+        run: |
+          mkdir -p build/ios/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r CALORI-iOS-unsigned.ipa Payload
+
+      - name: Upload CALORI-iOS-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CALORI-iOS-unsigned-ipa
+          path: mobile/build/ios/ipa/CALORI-iOS-unsigned.ipa
+          retention-days: 14
