@@ -8,7 +8,6 @@ import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/sign_up_screen.dart';
 import '../../features/auth/presentation/welcome_screen.dart';
 import '../../features/companion/presentation/kibo_chat_screen.dart';
-import '../../features/home/home_placeholder_screen.dart';
 import '../../features/onboarding/application/onboarding_controller.dart';
 import '../../features/onboarding/presentation/onboarding_flow_screen.dart';
 
@@ -131,7 +130,7 @@ abstract final class AppRouter {
         forgotPasswordRoute: (context) => const ForgotPasswordScreen(),
         onboardingRoute: (context) => const OnboardingFlowScreen(),
         shellRoute: (context) => const AppShellScreen(),
-        legacyPlaceholderRoute: (context) => const HomePlaceholderScreen(),
+        legacyPlaceholderRoute: (context) => const AppShellScreen(),
         aiAssistantRoute: (context) => const KiboChatScreen(),
       };
 }
