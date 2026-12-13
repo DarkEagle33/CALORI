@@ -54,7 +54,7 @@ jobs:
             pod install --repo-update
           fi
 
-      - name: Build unsigned iOS Release bundle
+      - name: Configure Flutter iOS Release build
         working-directory: mobile
         env:
           CALORI_API_BASE_URL: ${{ secrets.CALORI_API_BASE_URL }}
@@ -62,7 +62,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           SUPABASE_AUTH_REDIRECT_URL: ${{ secrets.SUPABASE_AUTH_REDIRECT_URL || 'com.calori.app://auth-callback' }}
         run: |
-          flutter build ios --release --no-codesign \
+          flutter build ios --release --no-codesign --config-only \
             --build-name="${{ inputs.build_name }}" \
             --build-number="${{ inputs.build_number }}" \
             --dart-define=CALORI_DEVELOPMENT_MODE=false \
@@ -71,11 +71,26 @@ jobs:
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
             --dart-define=SUPABASE_AUTH_REDIRECT_URL="$SUPABASE_AUTH_REDIRECT_URL"
 
+      - name: Build unsigned Runner.app with xcodebuild
+        working-directory: mobile
+        run: |
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/ios/derived \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            build
+
       - name: Package unsigned IPA for Sideloadly / AltStore
         working-directory: mobile
         run: |
           mkdir -p build/ios/ipa/Payload
-          cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cp -r build/ios/derived/Build/Products/Release-iphoneos/Runner.app build/ios/ipa/Payload/
           cd build/ios/ipa
           zip -r CALORI-iOS-unsigned.ipa Payload
 
