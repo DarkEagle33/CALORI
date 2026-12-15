@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     VISION_LIVE_CALLS_ENABLED: bool = False
     VISION_REQUIRE_EXPLICIT_CONSENT: bool = True
     ALLOW_MOCK_VISION: bool = True
-    VISION_REQUEST_TIMEOUT_SECONDS: float = Field(default=15.0, gt=1.0, le=60.0)
+    VISION_REQUEST_TIMEOUT_SECONDS: float = Field(default=30.0, gt=1.0, le=60.0)
     VISION_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1, le=120)
     VISION_MAX_IMAGE_BYTES: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
     VISION_MAX_IMAGE_DIMENSION: int = Field(default=4096, ge=100, le=8192)

@@ -11,6 +11,7 @@ SAFETY GUARANTEES:
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import time
@@ -101,11 +102,24 @@ class GeminiVisionProvider(VisionProvider):
         masked = redact_secret(self._api_key)
         return f"<GeminiVisionProvider model='{self._model_name}' api_key='{masked}'>"
 
+    _FALLBACK_MODELS: tuple[str, ...] = (
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+    )
+
+    def _candidate_models(self) -> list[str]:
+        """Return primary model followed by verified stable fallback models (deduplicated)."""
+        models = [self._model_name]
+        for fallback in self._FALLBACK_MODELS:
+            if fallback != self._model_name and fallback not in models:
+                models.append(fallback)
+        return models
+
     async def recognize_meal(
         self,
         request: VisionRecognitionRequest,
     ) -> VisionRecognitionResult:
-        """Submit sanitized image bytes to Gemini and parse structured candidate items."""
+        """Submit sanitized image bytes to Gemini with automatic fallback on transient 503/5xx/429."""
         if not self._live_calls_enabled:
             raise VisionConfigurationError(
                 "Live vision provider calls are disabled by safety gate "
@@ -116,7 +130,6 @@ class GeminiVisionProvider(VisionProvider):
 
         b64_image = base64.b64encode(request.image_bytes).decode("ascii")
 
-        endpoint_url = f"{self._base_url}/models/{self._model_name}:generateContent"
         headers = {
             "Content-Type": "application/json",
             "x-goog-api-key": self._api_key,
@@ -157,29 +170,51 @@ class GeminiVisionProvider(VisionProvider):
         start_time = time.monotonic()
         client = self._injected_client or httpx.AsyncClient(timeout=self._timeout_seconds)
         close_client = self._injected_client is None
+        candidate_models = self._candidate_models()
+        response: httpx.Response | None = None
+        active_model = self._model_name
 
         try:
-            response = await client.post(
-                endpoint_url,
-                headers=headers,
-                json=payload,
-            )
-        except httpx.TimeoutException as exc:
-            raise VisionTimeoutError(
-                f"Gemini API request timed out after {self._timeout_seconds}s.",
-                provider_name=self.provider_name,
-            ) from exc
-        except (httpx.ConnectError, httpx.NetworkError) as exc:
-            raise VisionProviderUnavailableError(
-                f"Unable to reach Google Gemini API endpoint: {sanitize_error_message(str(exc))}",
-                provider_name=self.provider_name,
-            ) from exc
+            for idx, model_name in enumerate(candidate_models):
+                active_model = model_name
+                endpoint_url = f"{self._base_url}/models/{model_name}:generateContent"
+                try:
+                    response = await client.post(
+                        endpoint_url,
+                        headers=headers,
+                        json=payload,
+                    )
+                except httpx.TimeoutException as exc:
+                    if idx < len(candidate_models) - 1:
+                        continue
+                    raise VisionTimeoutError(
+                        f"Gemini API request timed out after {self._timeout_seconds}s.",
+                        provider_name=self.provider_name,
+                    ) from exc
+                except (httpx.ConnectError, httpx.NetworkError) as exc:
+                    raise VisionProviderUnavailableError(
+                        f"Unable to reach Google Gemini API endpoint: {sanitize_error_message(str(exc))}",
+                        provider_name=self.provider_name,
+                    ) from exc
+
+                if response.status_code == 200:
+                    break
+
+                # Transient overload / unavailable / rate-limit: fall back to next verified model
+                if response.status_code in (429, 500, 502, 503, 504) and idx < len(candidate_models) - 1:
+                    if self._injected_client is None:
+                        await asyncio.sleep(0.4)
+                    continue
+
+                # Non-retryable error (400, 401, 403) or exhausted all fallbacks
+                break
         finally:
             if close_client:
                 await client.aclose()
 
         elapsed_ms = int((time.monotonic() - start_time) * 1000)
 
+        assert response is not None
         # Handle HTTP error statuses
         if response.status_code != 200:
             self._handle_http_error(response)
@@ -205,11 +240,12 @@ class GeminiVisionProvider(VisionProvider):
                 )
             return VisionRecognitionResult(
                 provider_name=self.provider_name,
-                model_name=self._model_name,
+                model_name=active_model,
                 detected_items=[],
                 raw_metadata={
                     "latency_ms": elapsed_ms,
                     "reason": "no_candidates_returned",
+                    "model": active_model,
                 },
             )
 
@@ -218,11 +254,12 @@ class GeminiVisionProvider(VisionProvider):
         if not content_parts or "text" not in content_parts[0]:
             return VisionRecognitionResult(
                 provider_name=self.provider_name,
-                model_name=self._model_name,
+                model_name=active_model,
                 detected_items=[],
                 raw_metadata={
                     "latency_ms": elapsed_ms,
                     "reason": "empty_content_parts",
+                    "model": active_model,
                 },
             )
 
@@ -249,7 +286,7 @@ class GeminiVisionProvider(VisionProvider):
         prompt_tokens = usage_meta.get("promptTokenCount")
         candidates_tokens = usage_meta.get("candidatesTokenCount")
         cost_estimate = estimate_recognition_cost(
-            model_id=self._model_name,
+            model_id=active_model,
             prompt_tokens=prompt_tokens,
             completion_tokens=candidates_tokens,
             image_count=1,
@@ -257,7 +294,9 @@ class GeminiVisionProvider(VisionProvider):
 
         metadata: dict[str, Any] = {
             "provider": self.provider_name,
-            "model": self._model_name,
+            "model": active_model,
+            "configured_model": self._model_name,
+            "fallback_used": active_model != self._model_name,
             "latency_ms": elapsed_ms,
             "usage": {
                 "prompt_tokens": prompt_tokens,
@@ -280,7 +319,7 @@ class GeminiVisionProvider(VisionProvider):
 
         return VisionRecognitionResult(
             provider_name=self.provider_name,
-            model_name=self._model_name,
+            model_name=active_model,
             detected_items=detected_items,
             raw_metadata=metadata,
         )
