@@ -1,10 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/theme/calori_theme_palette.dart';
 import '../application/workout_controller.dart';
+import '../domain/exercise_guide_catalog.dart';
 import '../domain/workout_models.dart';
+import 'exercise_detail_sheet.dart';
 
 /// Helper to localize [MuscleGroup] labels.
 String localizedMuscleGroupName(AppLocalizations l10n, MuscleGroup group) {
@@ -232,83 +236,176 @@ class _ExerciseCatalogSheetState extends ConsumerState<ExerciseCatalogSheet> {
               ),
               const SizedBox(height: 12),
 
-              if (state.filteredExercises.isEmpty)
-                Padding(
-                  key: const ValueKey('exercise_catalog_empty_results'),
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Text(
-                    l10n.workoutCatalogNoResults,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 340),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: state.filteredExercises.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final exercise = state.filteredExercises[index];
-                      final muscleLabels = exercise.muscleGroups
-                          .map((m) => localizedMuscleGroupName(l10n, m))
-                          .join(', ');
-                      final equipLabel = localizedEquipmentName(
-                        l10n,
-                        exercise.equipment,
+              Builder(
+                builder: (context) {
+                  final isDevMode =
+                      ref.watch(caloriDevelopmentModeProvider) && !kReleaseMode;
+                  final List<Exercise> displayExercises;
+                  if (isDevMode) {
+                    displayExercises = [...state.filteredExercises]
+                      ..sort(
+                        (a, b) => compareTurkishExerciseNames(
+                          a.localizedName(languageCode),
+                          b.localizedName(languageCode),
+                        ),
                       );
+                  } else {
+                    // Combine rich 45+ Turkish exercise guide with any backend items
+                    final byId = <String, Exercise>{
+                      for (final ex in ExerciseGuideCatalog.richExerciseCatalog)
+                        ex.id: ex,
+                      for (final ex in state.filteredExercises) ex.id: ex,
+                    };
+                    final q = state.catalogSearchQuery.trim().toLowerCase();
+                    displayExercises = byId.values.where((ex) {
+                      if (state.selectedMuscleFilter != null &&
+                          !ex.muscleGroups
+                              .contains(state.selectedMuscleFilter)) {
+                        return false;
+                      }
+                      if (state.selectedEquipmentFilter != null &&
+                          ex.equipment != state.selectedEquipmentFilter) {
+                        return false;
+                      }
+                      if (q.isNotEmpty) {
+                        return ex.nameTr.toLowerCase().contains(q) ||
+                            ex.nameEn.toLowerCase().contains(q);
+                      }
+                      return true;
+                    }).toList()
+                      ..sort(
+                        (a, b) => compareTurkishExerciseNames(
+                          a.localizedName(languageCode),
+                          b.localizedName(languageCode),
+                        ),
+                      );
+                  }
 
-                      return ListTile(
-                        key: ValueKey('catalog_exercise_tile_${exercise.id}'),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
+                  if (displayExercises.isEmpty) {
+                    return Padding(
+                      key: const ValueKey('exercise_catalog_empty_results'),
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: Text(
+                        l10n.workoutCatalogNoResults,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
                         ),
-                        title: Text(
-                          exercise.localizedName(languageCode),
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+                      ),
+                    );
+                  }
+
+                  return ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 380),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: displayExercises.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final exercise = displayExercises[index];
+                        final muscleLabels = exercise.muscleGroups
+                            .map((m) => localizedMuscleGroupName(l10n, m))
+                            .join(', ');
+                        final equipLabel = localizedEquipmentName(
+                          l10n,
+                          exercise.equipment,
+                        );
+
+                        void openDetail() {
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            builder: (_) => ExerciseDetailSheet(
+                              exercise: exercise,
+                              onAddToWorkout: widget.onExerciseSelected != null
+                                  ? () {
+                                      widget.onExerciseSelected!(exercise);
+                                      Navigator.of(context).pop();
+                                    }
+                                  : null,
+                            ),
+                          );
+                        }
+
+                        return ListTile(
+                          key: ValueKey('catalog_exercise_tile_${exercise.id}'),
+                          onTap: openDetail,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
                           ),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '$muscleLabels • $equipLabel',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
+                          title: Text(
+                            exercise.localizedName(languageCode),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              exercise.localizedInstructions(languageCode),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$muscleLabels • $equipLabel',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        trailing: widget.onExerciseSelected != null
-                            ? FilledButton.tonal(
-                                key: ValueKey(
-                                  'select_catalog_exercise_${exercise.id}',
+                              const SizedBox(height: 2),
+                              Text(
+                                exercise.localizedInstructions(languageCode),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
                                 ),
-                                onPressed: () {
-                                  widget.onExerciseSelected!(exercise);
-                                  Navigator.of(context).pop();
-                                },
-                                child: Text(
-                                  l10n.workoutAddExerciseToSessionAction,
+                              ),
+                            ],
+                          ),
+                          trailing: widget.onExerciseSelected != null
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: languageCode == 'tr'
+                                          ? 'Kas Haritası & Form'
+                                          : 'Muscle Map & Form',
+                                      onPressed: openDetail,
+                                      icon: Icon(
+                                        Icons.accessibility_new_rounded,
+                                        size: 20,
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                    FilledButton.tonal(
+                                      key: ValueKey(
+                                        'select_catalog_exercise_${exercise.id}',
+                                      ),
+                                      onPressed: () {
+                                        widget.onExerciseSelected!(exercise);
+                                        Navigator.of(context).pop();
+                                      },
+                                      child: Text(
+                                        l10n.workoutAddExerciseToSessionAction,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : IconButton(
+                                  tooltip: languageCode == 'tr'
+                                      ? 'Kas Haritası & Form'
+                                      : 'Muscle Map & Form',
+                                  onPressed: openDetail,
+                                  icon: Icon(
+                                    Icons.accessibility_new_rounded,
+                                    color: colorScheme.primary,
+                                  ),
                                 ),
-                              )
-                            : null,
-                      );
-                    },
-                  ),
-                ),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         ),

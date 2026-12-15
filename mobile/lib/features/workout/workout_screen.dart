@@ -10,10 +10,14 @@ import '../auth/application/auth_controller.dart';
 import '../companion/domain/companion_models.dart';
 import '../companion/presentation/kibo_companion_banner.dart';
 import 'application/workout_controller.dart';
+import 'application/workout_program_controller.dart';
 import 'domain/workout_models.dart';
+import 'domain/workout_program_models.dart';
+import 'presentation/custom_program_builder_sheet.dart';
 import 'presentation/exercise_catalog_sheet.dart';
 import 'presentation/workout_history_detail_sheet.dart';
 import 'presentation/workout_logger_sheet.dart';
+import 'presentation/workout_tools_sheet.dart';
 
 /// Complete Workout Dashboard, Exercise Catalog entry, Active Workout Logger,
 /// Personal Records, and Date-Organized Workout History screen.
@@ -54,6 +58,42 @@ class WorkoutScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _startProgramWorkout(
+    BuildContext context,
+    WidgetRef ref,
+    WorkoutProgram program,
+    WorkoutProgramDay day,
+  ) async {
+    ref.read(workoutControllerProvider.notifier).startWorkoutFromProgramDay(
+          program: program,
+          day: day,
+        );
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const WorkoutLoggerSheet(),
+    );
+  }
+
+  Future<void> _openWorkoutTools(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const WorkoutToolsSheet(),
+    );
+  }
+
+  Future<void> _openCustomProgramBuilder(BuildContext context) async {
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const CustomProgramBuilderSheet(),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDevMode = ref.watch(caloriDevelopmentModeProvider) && !kReleaseMode;
@@ -70,6 +110,12 @@ class WorkoutScreen extends ConsumerWidget {
 
     final state = ref.watch(workoutControllerProvider);
     final controller = ref.read(workoutControllerProvider.notifier);
+    final programsState = ref.watch(workoutProgramControllerProvider);
+    final programsController =
+        ref.read(workoutProgramControllerProvider.notifier);
+    final activeProgram = programsState.activeProgram;
+    final nextDay = programsState.nextProgramDay;
+    final isTr = languageCode == 'tr';
     final weekly = state.weeklySummary;
     final today = state.todaySummary;
     final hasActiveSession = state.activeSession != null;
@@ -81,10 +127,12 @@ class WorkoutScreen extends ConsumerWidget {
           )
         : l10n.workoutTodaySummaryNone;
 
-    return ListView(
+    return SingleChildScrollView(
       key: const PageStorageKey<String>('shell_tab_workout'),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         const KiboCompanionBanner(
           screenContext: KiboCompanionContext.workout,
         ),
@@ -124,38 +172,356 @@ class WorkoutScreen extends ConsumerWidget {
           const SizedBox(height: 12),
         ],
 
-        // 1. Today's Workout Summary + Start / Resume Workout Action
+        // 1. Today's Workout Summary + Next Scheduled Program Hero Card
         PremiumSectionCard(
           leadingIcon: Icons.fitness_center_rounded,
           title: l10n.workoutSummaryTitle,
           subtitle: todaySubtitle,
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              FilledButton.icon(
-                key: const ValueKey('workout_start_or_resume_button'),
-                onPressed: () => _startOrResumeWorkout(context, ref),
-                icon: Icon(
-                  hasActiveSession
-                      ? Icons.play_circle_fill_rounded
-                      : Icons.play_arrow_rounded,
-                  size: 20,
+              // Next scheduled program day banner
+              Container(
+                key: const ValueKey('workout_next_program_banner'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: colorScheme.primary.withValues(alpha: 0.25),
+                  ),
                 ),
-                label: Text(
-                  hasActiveSession
-                      ? l10n.workoutContinueAction
-                      : l10n.workoutStartAction,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '${activeProgram.localizedName(languageCode)} • ${nextDay.localizedName(languageCode)}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onPrimary,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '~${nextDay.estimatedMinutes} dk',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.primary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      nextDay.localizedFocus(languageCode),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      isTr
+                          ? '${nextDay.exercises.length} hareket • Progressive Overload takibi aktif'
+                          : '${nextDay.exercises.length} exercises • Progressive Overload active',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (activeProgram.days.length > 1) ...[
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < activeProgram.days.length; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    activeProgram.days[i]
+                                        .localizedName(languageCode),
+                                  ),
+                                  selected: programsState.nextDayIndex %
+                                          activeProgram.days.length ==
+                                      i,
+                                  onSelected: (_) =>
+                                      programsController.selectDayIndex(i),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: const ValueKey('workout_start_program_day_button'),
+                        onPressed: () => _startProgramWorkout(
+                          context,
+                          ref,
+                          activeProgram,
+                          nextDay,
+                        ),
+                        icon: const Icon(Icons.bolt_rounded, size: 19),
+                        label: Text(
+                          isTr
+                              ? '${nextDay.localizedName(languageCode)} Antrenmanını Başlat'
+                              : 'Start ${nextDay.localizedName(languageCode)} Workout',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              OutlinedButton.icon(
-                key: const ValueKey('workout_browse_catalog_button'),
-                onPressed: () => _openExerciseCatalog(context),
-                icon: const Icon(Icons.search_rounded, size: 18),
-                label: Text(l10n.workoutBrowseCatalogAction),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('workout_start_or_resume_button'),
+                    onPressed: () => _startOrResumeWorkout(context, ref),
+                    icon: Icon(
+                      hasActiveSession
+                          ? Icons.play_circle_fill_rounded
+                          : Icons.play_arrow_rounded,
+                      size: 20,
+                    ),
+                    label: Text(
+                      hasActiveSession
+                          ? l10n.workoutContinueAction
+                          : l10n.workoutStartAction,
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('workout_browse_catalog_button'),
+                    onPressed: () => _openExerciseCatalog(context),
+                    icon: const Icon(Icons.accessibility_new_rounded, size: 18),
+                    label: Text(l10n.workoutBrowseCatalogAction),
+                  ),
+                ],
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 12),
+
+        // 1B. Training Programs & Templates (Built-in + Custom Builder)
+        PremiumSectionCard(
+          key: const ValueKey('workout_programs_section_card'),
+          leadingIcon: Icons.view_agenda_outlined,
+          title: isTr ? 'Programlarım & Şablonlar' : 'Programs & Templates',
+          subtitle: isTr
+              ? '3G Full Body, 5×5, Upper/Lower, PPL veya kendi programın'
+              : '3D Full Body, 5×5, Upper/Lower, PPL, or your custom routine',
+          trailing: TextButton.icon(
+            key: const ValueKey('workout_create_custom_program_button'),
+            onPressed: () => _openCustomProgramBuilder(context),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(isTr ? 'Oluştur' : 'Create'),
+          ),
+          child: SizedBox(
+            height: 132,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: programsState.allPrograms.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final prog = programsState.allPrograms[index];
+                final isSelected = prog.id == activeProgram.id;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => programsController.selectActiveProgram(prog.id),
+                  child: Container(
+                    width: 188,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? colorScheme.primaryContainer.withValues(alpha: 0.55)
+                          : (tokens?.mutedSurface ??
+                              colorScheme.surfaceContainerHighest),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isSelected
+                            ? colorScheme.primary
+                            : (tokens?.borderOutline ??
+                                colorScheme.outlineVariant),
+                        width: isSelected ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                prog.localizedName(languageCode),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: isSelected
+                                      ? colorScheme.primary
+                                      : colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            if (prog.isCustom)
+                              InkWell(
+                                onTap: () => programsController
+                                    .deleteCustomProgram(prog.id),
+                                child: Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 16,
+                                  color: colorScheme.error,
+                                ),
+                              )
+                            else if (isSelected)
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 16,
+                                color: colorScheme.primary,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${prog.daysPerWeek} ${isTr ? 'gün/hafta' : 'days/wk'} • ${prog.localizedLevel(languageCode)}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Expanded(
+                          child: Text(
+                            prog.localizedDescription(languageCode),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 1C. Quick Training Tools (Muscle Map Guide + 1RM & Plate Calculator)
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: const ValueKey('workout_tool_muscle_guide_card'),
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => _openExerciseCatalog(context),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: tokens?.cardSurface ?? colorScheme.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.accessibility_new_rounded,
+                        color: colorScheme.primary,
+                        size: 22,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isTr ? 'Egzersiz & Kas Haritası' : 'Exercise & Muscle Map',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isTr
+                            ? '45+ hareket, anatomi & form'
+                            : '45+ lifts, anatomy & form',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: InkWell(
+                key: const ValueKey('workout_tool_1rm_plates_card'),
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => _openWorkoutTools(context),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: tokens?.cardSurface ?? colorScheme.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.calculate_outlined,
+                        color: colorScheme.primary,
+                        size: 22,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isTr ? '1RM & Plaka Hesapla' : '1RM & Plate Calc',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isTr
+                            ? 'Maks. ağırlık & bar plakaları'
+                            : 'Max strength & bar plates',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
 
@@ -354,6 +720,7 @@ class WorkoutScreen extends ConsumerWidget {
                 ),
         ),
       ],
+      ),
     );
   }
 }

@@ -5,9 +5,11 @@ import '../../../core/network/network_providers.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../companion/application/companion_controller.dart';
 import '../../companion/domain/companion_models.dart';
+import '../domain/exercise_guide_catalog.dart';
 import '../domain/remote_workout_repository.dart';
 import '../domain/workout_calculator.dart';
 import '../domain/workout_models.dart';
+import '../domain/workout_program_models.dart';
 import '../domain/workout_repository.dart';
 
 /// Immutable state for the Workout Dashboard, Exercise Catalog, Active Logger, and History.
@@ -215,6 +217,79 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
               ),
             ]
           : const [],
+    );
+
+    _saveActiveSession(newSession);
+    state = state.copyWith(activeSession: newSession);
+    _kiboCompanion.triggerContextualReaction(
+      KiboContextualReaction.workoutStarted,
+    );
+    return newSession;
+  }
+
+  /// Starts a structured workout session pre-populated from a [WorkoutProgramDay],
+  /// automatically pulling each exercise's previous weight/reps from history so
+  /// Progressive Overload coaching is immediately visible.
+  WorkoutSession startWorkoutFromProgramDay({
+    required WorkoutProgram program,
+    required WorkoutProgramDay day,
+  }) {
+    final plannedExercises = <WorkoutExercise>[];
+
+    for (final slot in day.exercises) {
+      final ex = ExerciseGuideCatalog.findById(slot.exerciseId) ??
+          state.filteredExercises.cast<Exercise?>().firstWhere(
+                (e) => e?.id == slot.exerciseId,
+                orElse: () => null,
+              );
+      if (ex == null) continue;
+
+      final advice = ProgressiveOverloadAdvisor.evaluate(
+        exercise: ex,
+        completedSessions: state.completedSessions,
+        targetRepsMax: slot.targetRepsMax,
+      );
+      final defaultWeight = advice.suggestedWeightKg ??
+          (ex.equipment == ExerciseEquipment.bodyweight ? 0.0 : 20.0);
+      final defaultReps = advice.suggestedReps ?? slot.targetRepsMin;
+
+      final sets = <WorkoutSet>[
+        for (var i = 0; i < slot.targetSets; i++)
+          WorkoutSet(
+            id: _nextId('set'),
+            setNumber: i + 1,
+            weightKg: defaultWeight,
+            reps: defaultReps,
+            rpe: 8.0,
+            isCompleted: false,
+          ),
+      ];
+
+      plannedExercises.add(
+        WorkoutExercise(
+          id: _nextId('we'),
+          exercise: ex,
+          sets: sets,
+        ),
+      );
+    }
+
+    final now = DateTime.now();
+    final sessionDateKey = _workoutRepository is LocalDevelopmentWorkoutRepository
+        ? state.referenceDateKey
+        : '${now.year.toString().padLeft(4, '0')}-'
+            '${now.month.toString().padLeft(2, '0')}-'
+            '${now.day.toString().padLeft(2, '0')}';
+
+    final newSession = WorkoutSession(
+      id: _nextId('session'),
+      dateKey: sessionDateKey,
+      titleEn: '${program.nameEn} — ${day.nameEn}',
+      titleTr: '${program.nameTr} — ${day.nameTr}',
+      startTime: now.toUtc(),
+      durationMinutes: day.estimatedMinutes,
+      isCompleted: false,
+      exercises: plannedExercises,
     );
 
     _saveActiveSession(newSession);
