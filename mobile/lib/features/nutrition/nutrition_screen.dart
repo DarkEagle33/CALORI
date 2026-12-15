@@ -24,6 +24,8 @@ class NutritionScreen extends ConsumerWidget {
     BuildContext context, {
     MealCategory initialCategory = MealCategory.breakfast,
     bool initialQuickCalorieMode = false,
+    bool initialEatingOutMode = false,
+    String? initialEatingOutSubFilter,
   }) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -32,6 +34,8 @@ class NutritionScreen extends ConsumerWidget {
       builder: (_) => FoodSearchSheet(
         initialCategory: initialCategory,
         initialQuickCalorieMode: initialQuickCalorieMode,
+        initialEatingOutMode: initialEatingOutMode,
+        initialEatingOutSubFilter: initialEatingOutSubFilter,
       ),
     );
   }
@@ -584,6 +588,58 @@ class NutritionScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
         ],
+
+        // 5. Dışarıdan / Kayseri & Restoran Menüsü (Quick Sub-Categories)
+        PremiumSectionCard(
+          key: const ValueKey('nutrition_eating_out_section_card'),
+          leadingIcon: Icons.storefront_rounded,
+          title: languageCode == 'tr'
+              ? 'Dışarıdan Yenenler (Kayseri & Zincirler)'
+              : 'Eating Out (Kayseri & Chains)',
+          subtitle: languageCode == 'tr'
+              ? 'Döner, pizza, burger, Kayseri mutfağı ve kafe lezzetlerini alt sekmeden hızla ekle'
+              : 'Quickly log doner, pizza, burger, Kayseri classics, and cafe items',
+          trailing: IconButton(
+            key: const ValueKey('open_eating_out_all_button'),
+            tooltip: languageCode == 'tr' ? 'Tümünü Gör' : 'View All',
+            onPressed: () => _openFoodSearchSheet(
+              context,
+              initialCategory: MealCategory.lunch,
+              initialEatingOutMode: true,
+            ),
+            icon: Icon(
+              Icons.add_circle_outline_rounded,
+              color: colorScheme.primary,
+            ),
+          ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final sub in <(String, String, String, IconData)>[
+                ('out_doner', 'Döner', 'Doner', Icons.kebab_dining_rounded),
+                ('out_pizza', 'Pizza', 'Pizza', Icons.local_pizza_outlined),
+                ('out_burger', 'Burger', 'Burger', Icons.lunch_dining_outlined),
+                ('out_kayseri', 'Kayseri & Pide', 'Kayseri & Pide', Icons.local_dining_rounded),
+                ('out_tantuni', 'Tantuni & Çiğ Köfte', 'Tantuni', Icons.bakery_dining_outlined),
+                ('out_sandwich', 'Tost & Kumru', 'Sandwich', Icons.breakfast_dining_outlined),
+                ('out_dessert_cafe', 'Tatlı & Kahve', 'Dessert & Cafe', Icons.coffee_outlined),
+              ])
+                ActionChip(
+                  key: ValueKey('nutrition_out_chip_${sub.$1}'),
+                  avatar: Icon(sub.$4, size: 16, color: colorScheme.primary),
+                  label: Text(languageCode == 'tr' ? sub.$2 : sub.$3),
+                  onPressed: () => _openFoodSearchSheet(
+                    context,
+                    initialCategory: MealCategory.lunch,
+                    initialEatingOutMode: true,
+                    initialEatingOutSubFilter: sub.$1,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
       ],
     );
   }

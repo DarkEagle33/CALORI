@@ -32,11 +32,15 @@ class FoodSearchSheet extends ConsumerStatefulWidget {
     this.initialCategory = MealCategory.breakfast,
     this.onFoodSelected,
     this.initialQuickCalorieMode = false,
+    this.initialEatingOutMode = false,
+    this.initialEatingOutSubFilter,
   });
 
   final MealCategory initialCategory;
   final ValueChanged<Food>? onFoodSelected;
   final bool initialQuickCalorieMode;
+  final bool initialEatingOutMode;
+  final String? initialEatingOutSubFilter;
 
   @override
   ConsumerState<FoodSearchSheet> createState() => _FoodSearchSheetState();
@@ -53,7 +57,9 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
   Food? _selectedFood;
   late MealCategory _selectedCategory;
   late bool _isQuickCalorieMode;
+  late bool _isEatingOutMode;
   String? _selectedCatalogFilter;
+  String? _selectedEatingOutSubFilter;
   bool _isSubmittingQuick = false;
   String? _errorText;
 
@@ -63,6 +69,9 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
     _selectedCategory = widget.initialCategory;
     _isQuickCalorieMode =
         widget.initialQuickCalorieMode && widget.onFoodSelected == null;
+    _isEatingOutMode =
+        widget.initialEatingOutMode && !_isQuickCalorieMode;
+    _selectedEatingOutSubFilter = widget.initialEatingOutSubFilter;
     Future.microtask(() {
       if (!mounted) return;
       final state = ref.read(nutritionControllerProvider);
@@ -230,9 +239,26 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                             ? 'Katalogdan Ara'
                             : 'Search Catalog',
                       ),
-                      selected: !_isQuickCalorieMode,
+                      selected: !_isQuickCalorieMode && !_isEatingOutMode,
                       onSelected: (_) => setState(() {
                         _isQuickCalorieMode = false;
+                        _isEatingOutMode = false;
+                        _errorText = null;
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('nutrition_eating_out_tab'),
+                      avatar: const Icon(
+                        Icons.storefront_outlined,
+                        size: 16,
+                      ),
+                      label: Text(
+                        languageCode == 'tr' ? 'Dışarıdan' : 'Eating Out',
+                      ),
+                      selected: _isEatingOutMode && !_isQuickCalorieMode,
+                      onSelected: (_) => setState(() {
+                        _isQuickCalorieMode = false;
+                        _isEatingOutMode = true;
                         _errorText = null;
                       }),
                     ),
@@ -250,6 +276,7 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                       selected: _isQuickCalorieMode,
                       onSelected: (_) => setState(() {
                         _isQuickCalorieMode = true;
+                        _isEatingOutMode = false;
                         _errorText = null;
                       }),
                     ),
@@ -445,41 +472,77 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
-                  children: [
-                    for (final entry in <(String?, String, String)>[
-                      (null, 'Tümü', 'All'),
-                      ('breakfast', 'Kahvaltı', 'Breakfast'),
-                      ('main', 'Ana Yemek', 'Main Dishes'),
-                      ('soup', 'Çorba', 'Soups'),
-                      ('grain', 'Pilav & Makarna', 'Grains'),
-                      ('fruit', 'Meyve', 'Fruits'),
-                      ('vegetable', 'Sebze', 'Vegetables'),
-                      ('dessert', 'Tatlı', 'Desserts'),
-                      ('supplement', 'Destekler', 'Supplements'),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          key: ValueKey(
-                            'food_catalog_filter_${entry.$1 ?? 'all'}',
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            languageCode == 'tr' ? entry.$2 : entry.$3,
-                          ),
-                          selected: _selectedCatalogFilter == entry.$1,
-                          onSelected: (_) => setState(
-                            () => _selectedCatalogFilter = entry.$1,
-                          ),
-                        ),
-                      ),
-                  ],
+                  children: _isEatingOutMode
+                      ? [
+                          for (final entry in <(String?, String, String)>[
+                            (null, 'Tümü', 'All'),
+                            ('out_doner', 'Döner', 'Doner'),
+                            ('out_pizza', 'Pizza', 'Pizza'),
+                            ('out_burger', 'Burger', 'Burger'),
+                            ('out_kayseri', 'Kayseri & Pide', 'Kayseri & Pide'),
+                            ('out_tantuni', 'Tantuni & Çiğ Köfte', 'Tantuni'),
+                            ('out_sandwich', 'Tost & Kumru', 'Sandwich'),
+                            ('out_dessert_cafe', 'Tatlı & Kahve', 'Dessert & Cafe'),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                key: ValueKey(
+                                  'eating_out_filter_${entry.$1 ?? 'all'}',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  languageCode == 'tr' ? entry.$2 : entry.$3,
+                                ),
+                                selected: _selectedEatingOutSubFilter == entry.$1,
+                                onSelected: (_) => setState(
+                                  () => _selectedEatingOutSubFilter = entry.$1,
+                                ),
+                              ),
+                            ),
+                        ]
+                      : [
+                          for (final entry in <(String?, String, String)>[
+                            (null, 'Tümü', 'All'),
+                            ('breakfast', 'Kahvaltı', 'Breakfast'),
+                            ('main', 'Ana Yemek', 'Main Dishes'),
+                            ('soup', 'Çorba', 'Soups'),
+                            ('grain', 'Pilav & Makarna', 'Grains'),
+                            ('fruit', 'Meyve', 'Fruits'),
+                            ('vegetable', 'Sebze', 'Vegetables'),
+                            ('dessert', 'Tatlı', 'Desserts'),
+                            ('supplement', 'Destekler', 'Supplements'),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                key: ValueKey(
+                                  'food_catalog_filter_${entry.$1 ?? 'all'}',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  languageCode == 'tr' ? entry.$2 : entry.$3,
+                                ),
+                                selected: _selectedCatalogFilter == entry.$1,
+                                onSelected: (_) => setState(
+                                  () => _selectedCatalogFilter = entry.$1,
+                                ),
+                              ),
+                            ),
+                        ],
                 ),
               ),
               const SizedBox(height: 10),
               Builder(
                 builder: (context) {
                   final filteredFoods = state.searchResults.where((f) {
+                    if (_isEatingOutMode) {
+                      final sub = _selectedEatingOutSubFilter;
+                      if (sub == null) {
+                        return f.category.startsWith('out_');
+                      }
+                      return f.category == sub;
+                    }
                     final filter = _selectedCatalogFilter;
                     if (filter == null) return true;
                     if (filter == 'main') {
