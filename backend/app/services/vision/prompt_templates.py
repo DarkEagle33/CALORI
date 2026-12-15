@@ -15,10 +15,9 @@ from typing import Any
 
 VISION_SYSTEM_INSTRUCTION = (
     "You are an expert culinary and food recognition assistant for the CALORI application. "
-    "Your objective is to identify distinct food items visible in meal images accurately and objectively. "
-    "Respond ONLY with a valid JSON object matching the requested schema. "
-    "Never generate calories, macronutrients (protein, carbs, fat), or clinical nutritional advice. "
-    "CALORI derives all nutritional data from its authoritative database based on your food names."
+    "Your objective is to identify distinct food items visible in meal images accurately and objectively, "
+    "estimate realistic portion weights in grams, and provide standard USDA/TurKomp reference nutrition per 100g. "
+    "Respond ONLY with a valid JSON object matching the requested schema."
 )
 
 VISION_FOOD_DETECTION_PROMPT = """Analyze this meal image and detect all distinct food items present.
@@ -28,11 +27,14 @@ For each item:
 2. Provide a brief visual description ('description').
 3. Preparation state ('preparation_state'): identify one of: 'raw', 'cooked', 'grilled', 'fried', 'steamed', 'baked', 'boiled', 'roasted'. If visual indicators are ambiguous or absent, use 'unknown'.
 4. Portion estimation:
-   - If portion size can be reasonably estimated from plate geometry, container scale, or piece count:
-     provide 'estimated_portion_quantity' (numeric), 'portion_unit' (one of: 'g', 'piece', 'slice', 'cup', 'bowl', 'serving', 'tbsp', 'tsp', 'oz'), and approximate 'estimated_grams' (numeric).
-   - If portion size cannot be reasonably determined, set 'estimated_portion_quantity': null, 'portion_unit': 'unknown', and 'estimated_grams': null.
-5. Confidence score ('confidence_score'): a decimal between 0.00 and 1.00 assessing visual certainty.
-6. Uncertainty notes ('uncertainty_notes'): brief note explaining any ambiguity in portion or preparation.
+   - Provide 'estimated_portion_quantity' (numeric), 'portion_unit' (one of: 'g', 'piece', 'slice', 'cup', 'bowl', 'serving', 'tbsp', 'tsp', 'oz'), and a realistic approximate 'estimated_grams' (numeric, e.g. 150.0) based on plate geometry and typical serving sizes.
+5. Standard reference nutrition per 100g (USDA / TurKomp baseline for that food in its visible preparation state):
+   - 'calories_per_100g' (numeric, kcal per 100g, e.g. 165.0; 0-2 for unsweetened black tea/water)
+   - 'protein_per_100g' (numeric, g per 100g)
+   - 'carbs_per_100g' (numeric, g per 100g)
+   - 'fat_per_100g' (numeric, g per 100g)
+6. Confidence score ('confidence_score'): a decimal between 0.00 and 1.00 assessing visual certainty.
+7. Uncertainty notes ('uncertainty_notes'): brief note explaining any ambiguity in portion or preparation.
 
 Return JSON in this format:
 {
@@ -45,6 +47,10 @@ Return JSON in this format:
       "portion_unit": "g",
       "estimated_grams": 150.0,
       "preparation_state": "grilled",
+      "calories_per_100g": 165.0,
+      "protein_per_100g": 31.0,
+      "carbs_per_100g": 0.0,
+      "fat_per_100g": 3.6,
       "confidence_score": 0.92,
       "uncertainty_notes": "Estimated from plate ratio; density assumed standard"
     }
@@ -97,8 +103,21 @@ GEMINI_RESPONSE_SCHEMA: dict[str, Any] = {
                     },
                     "confidence_score": {"type": "NUMBER"},
                     "uncertainty_notes": {"type": "STRING"},
+                    "calories_per_100g": {"type": "NUMBER"},
+                    "protein_per_100g": {"type": "NUMBER"},
+                    "carbs_per_100g": {"type": "NUMBER"},
+                    "fat_per_100g": {"type": "NUMBER"},
                 },
-                "required": ["food_name_en", "food_name_tr", "portion_unit", "preparation_state"],
+                "required": [
+                    "food_name_en",
+                    "food_name_tr",
+                    "portion_unit",
+                    "preparation_state",
+                    "calories_per_100g",
+                    "protein_per_100g",
+                    "carbs_per_100g",
+                    "fat_per_100g",
+                ],
             },
         }
     },
@@ -256,6 +275,22 @@ def parse_detected_items(raw_items: list[Any]) -> list[DetectedFoodItem]:
         uncertainty = raw.get("uncertainty_notes")
         uncertainty_str = str(uncertainty).strip() if uncertainty is not None else None
 
+        def _parse_non_negative_decimal(value: Any, max_val: Decimal) -> Decimal | None:
+            if value is None:
+                return None
+            try:
+                dec = Decimal(str(value))
+                if dec < Decimal("0.0") or dec > max_val:
+                    return None
+                return dec.quantize(Decimal("0.01"))
+            except (InvalidOperation, ValueError, TypeError):
+                return None
+
+        cal_100g = _parse_non_negative_decimal(raw.get("calories_per_100g"), Decimal("950.0"))
+        prot_100g = _parse_non_negative_decimal(raw.get("protein_per_100g"), Decimal("100.0"))
+        carbs_100g = _parse_non_negative_decimal(raw.get("carbs_per_100g"), Decimal("100.0"))
+        fat_100g = _parse_non_negative_decimal(raw.get("fat_per_100g"), Decimal("100.0"))
+
         item = DetectedFoodItem(
             food_name_en=name_en,
             food_name_tr=name_tr,
@@ -266,6 +301,10 @@ def parse_detected_items(raw_items: list[Any]) -> list[DetectedFoodItem]:
             preparation_state=prep_state,
             confidence_score=conf_score,
             uncertainty_notes=uncertainty_str,
+            estimated_calories_per_100g=cal_100g,
+            estimated_protein_per_100g=prot_100g,
+            estimated_carbs_per_100g=carbs_100g,
+            estimated_fat_per_100g=fat_100g,
         )
         parsed.append(item)
 

@@ -97,6 +97,20 @@ PRODUCTION_FOOD_CATALOG: tuple[SeedFoodItem, ...] = (
     SeedFoodItem("tr_apple_raw", "Apple (Raw)", "Elma", "fruit", Decimal("150.00"), Decimal("52.00"), Decimal("0.30"), Decimal("13.80"), Decimal("0.20"), Decimal("2.40"), "raw", _USDA_SR, "2018-04", True),
     SeedFoodItem("tr_almonds_raw", "Raw Almonds", "Çiğ Badem", "fat", Decimal("25.00"), Decimal("579.00"), Decimal("21.20"), Decimal("21.60"), Decimal("49.90"), Decimal("12.50"), "raw", _USDA_SR, "2018-04", True),
     SeedFoodItem("tr_olive_oil", "Extra Virgin Olive Oil", "Sızma Zeytinyağı", "fat", Decimal("10.00"), Decimal("884.00"), Decimal("0.00"), Decimal("0.00"), Decimal("100.00"), Decimal("0.00"), "raw", _USDA_SR, "2018-04", True),
+    # Everyday Turkish Breakfast & Fresh Staples
+    SeedFoodItem("tr_toast_cheese", "Grilled Cheese Toast (Tost)", "Kaşarlı Tost", "breakfast", Decimal("150.00"), Decimal("285.00"), Decimal("12.00"), Decimal("30.00"), Decimal("13.00"), Decimal("2.00"), "grilled", _TURKOMP_PENDING, "unverified", False),
+    SeedFoodItem("tr_cucumber_raw", "Cucumber", "Salatalık", "vegetable", Decimal("100.00"), Decimal("15.00"), Decimal("0.70"), Decimal("3.60"), Decimal("0.10"), Decimal("0.50"), "raw", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_cherry_tomato", "Cherry Tomato", "Çeri Domates", "vegetable", Decimal("100.00"), Decimal("18.00"), Decimal("0.90"), Decimal("3.90"), Decimal("0.20"), Decimal("1.20"), "raw", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_tomato_raw", "Tomato", "Domates", "vegetable", Decimal("120.00"), Decimal("18.00"), Decimal("0.90"), Decimal("3.90"), Decimal("0.20"), Decimal("1.20"), "raw", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_parsley_raw", "Fresh Parsley", "Maydanoz", "vegetable", Decimal("15.00"), Decimal("36.00"), Decimal("3.00"), Decimal("6.30"), Decimal("0.80"), Decimal("3.30"), "raw", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_avocado_raw", "Avocado", "Avokado", "fat", Decimal("80.00"), Decimal("160.00"), Decimal("2.00"), Decimal("8.50"), Decimal("14.70"), Decimal("6.70"), "raw", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_green_olives", "Green Olives", "Yeşil Zeytin", "fat", Decimal("25.00"), Decimal("145.00"), Decimal("1.00"), Decimal("3.80"), Decimal("15.30"), Decimal("3.30"), "raw", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_black_tea", "Black Tea (Unsweetened)", "Siyah Çay (Şekersiz)", "beverage", Decimal("120.00"), Decimal("1.00"), Decimal("0.00"), Decimal("0.30"), Decimal("0.00"), Decimal("0.00"), "boiled", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_kasar_cheese", "Kasar Cheese", "Kaşar Peyniri", "dairy", Decimal("40.00"), Decimal("350.00"), Decimal("25.00"), Decimal("2.00"), Decimal("27.00"), Decimal("0.00"), "raw", _TURKOMP_PENDING, "unverified", False),
+    SeedFoodItem("tr_omelette", "Plain Omelette", "Omlet", "breakfast", Decimal("140.00"), Decimal("154.00"), Decimal("10.60"), Decimal("0.70"), Decimal("11.70"), Decimal("0.00"), "cooked", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_butter", "Butter", "Tereyağı", "fat", Decimal("10.00"), Decimal("717.00"), Decimal("0.90"), Decimal("0.10"), Decimal("81.10"), Decimal("0.00"), "raw", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_honey", "Honey", "Bal", "breakfast", Decimal("20.00"), Decimal("304.00"), Decimal("0.30"), Decimal("82.40"), Decimal("0.00"), Decimal("0.20"), "raw", _USDA_SR, "2018-04", True),
+    SeedFoodItem("tr_milk_semi", "Semi-Skimmed Milk", "Yarım Yağlı Süt", "dairy", Decimal("200.00"), Decimal("47.00"), Decimal("3.30"), Decimal("4.80"), Decimal("1.50"), Decimal("0.00"), "raw", _USDA_SR, "2018-04", True),
 )
 
 PRODUCTION_EXERCISE_CATALOG: tuple[SeedExerciseItem, ...] = (

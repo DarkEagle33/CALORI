@@ -102,6 +102,10 @@ class DetectedFoodItem:
     confidence_score: Decimal | None = None
     uncertainty_notes: str | None = None
     candidate_food_catalog_item_id: uuid.UUID | None = None
+    estimated_calories_per_100g: Decimal | None = None
+    estimated_protein_per_100g: Decimal | None = None
+    estimated_carbs_per_100g: Decimal | None = None
+    estimated_fat_per_100g: Decimal | None = None
 
     def __post_init__(self) -> None:
         if not self.food_name_en or not self.food_name_tr:

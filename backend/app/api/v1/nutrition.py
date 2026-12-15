@@ -733,6 +733,52 @@ async def recognize_meal_photo(
         run_matcher=True,
         auto_link_exact=True,
     )
+
+    # 7b. Auto-create user-scoped custom catalog items for unmatched AI foods that have
+    # Gemini per-100g reference estimates so users are never blocked from confirming any meal.
+    from decimal import Decimal
+    from app.models.nutrition import FoodCatalogItem
+
+    detected_by_idx = list(result.detected_items)
+    for idx, db_item in enumerate(analysis.items):
+        if db_item.candidate_food_catalog_item_id is not None:
+            continue
+        if idx >= len(detected_by_idx):
+            continue
+        src_item = detected_by_idx[idx]
+        if src_item.estimated_calories_per_100g is None:
+            continue
+
+        default_grams = (
+            db_item.estimated_grams
+            if db_item.estimated_grams is not None and db_item.estimated_grams > Decimal("0")
+            else Decimal("100.00")
+        )
+        custom_food = FoodCatalogItem(
+            code=None,
+            name_en=db_item.food_name_en,
+            name_tr=db_item.food_name_tr,
+            category="ai_estimated",
+            default_portion_grams=default_grams,
+            calories_per_100g=src_item.estimated_calories_per_100g,
+            protein_per_100g=src_item.estimated_protein_per_100g or Decimal("0.00"),
+            carbs_per_100g=src_item.estimated_carbs_per_100g or Decimal("0.00"),
+            fat_per_100g=src_item.estimated_fat_per_100g or Decimal("0.00"),
+            fiber_per_100g=None,
+            is_verified=False,
+            is_mock_catalog_item=False,
+            created_by_user_id=user_id,
+        )
+        session.add(custom_food)
+        await session.flush()
+        db_item.candidate_food_catalog_item_id = custom_food.id
+        db_item.__dict__["candidate_food_catalog_item"] = custom_food
+        if db_item.estimated_grams is None:
+            db_item.estimated_grams = default_grams
+        await session.flush()
+        if idx < len(matched_items):
+            matched_items[idx] = build_detected_food_item_response(db_item)
+
     await session.commit()
 
     # 8. Return structured response
