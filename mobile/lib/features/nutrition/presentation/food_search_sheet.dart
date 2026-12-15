@@ -31,10 +31,12 @@ class FoodSearchSheet extends ConsumerStatefulWidget {
     super.key,
     this.initialCategory = MealCategory.breakfast,
     this.onFoodSelected,
+    this.initialQuickCalorieMode = false,
   });
 
   final MealCategory initialCategory;
   final ValueChanged<Food>? onFoodSelected;
+  final bool initialQuickCalorieMode;
 
   @override
   ConsumerState<FoodSearchSheet> createState() => _FoodSearchSheetState();
@@ -43,20 +45,41 @@ class FoodSearchSheet extends ConsumerStatefulWidget {
 class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _portionController = TextEditingController();
+  final TextEditingController _quickCaloriesController = TextEditingController();
+  final TextEditingController _quickLabelController = TextEditingController();
+  final TextEditingController _quickProteinController = TextEditingController();
+  final TextEditingController _quickCarbsController = TextEditingController();
+  final TextEditingController _quickFatController = TextEditingController();
   Food? _selectedFood;
   late MealCategory _selectedCategory;
+  late bool _isQuickCalorieMode;
+  bool _isSubmittingQuick = false;
   String? _errorText;
 
   @override
   void initState() {
     super.initState();
     _selectedCategory = widget.initialCategory;
+    _isQuickCalorieMode =
+        widget.initialQuickCalorieMode && widget.onFoodSelected == null;
+    Future.microtask(() {
+      if (!mounted) return;
+      final state = ref.read(nutritionControllerProvider);
+      if (state.searchResults.isEmpty) {
+        ref.read(nutritionControllerProvider.notifier).refreshCurrentDay();
+      }
+    });
   }
 
   @override
   void dispose() {
     _searchController.dispose();
     _portionController.dispose();
+    _quickCaloriesController.dispose();
+    _quickLabelController.dispose();
+    _quickProteinController.dispose();
+    _quickCarbsController.dispose();
+    _quickFatController.dispose();
     super.dispose();
   }
 
@@ -94,6 +117,54 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
         );
     if (added && mounted) {
       Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _submitQuickCalorie(String languageCode) async {
+    final isTr = languageCode == 'tr';
+    final kcal = double.tryParse(
+      _quickCaloriesController.text.trim().replaceAll(',', '.'),
+    );
+    if (kcal == null || kcal <= 0 || kcal > 10000) {
+      setState(() {
+        _errorText = isTr
+            ? 'Geçerli bir kalori değeri girin (1–10000 kcal).'
+            : 'Enter a valid calorie amount (1–10000 kcal).';
+      });
+      return;
+    }
+
+    double parseOptionalMacro(String raw) {
+      final cleaned = raw.trim().replaceAll(',', '.');
+      if (cleaned.isEmpty) return 0.0;
+      return double.tryParse(cleaned) ?? 0.0;
+    }
+
+    setState(() {
+      _isSubmittingQuick = true;
+      _errorText = null;
+    });
+
+    final added =
+        await ref.read(nutritionControllerProvider.notifier).addQuickCalorieEntry(
+              caloriesKcal: kcal,
+              category: _selectedCategory,
+              label: _quickLabelController.text.trim(),
+              proteinGrams: parseOptionalMacro(_quickProteinController.text),
+              carbsGrams: parseOptionalMacro(_quickCarbsController.text),
+              fatGrams: parseOptionalMacro(_quickFatController.text),
+            );
+
+    if (!mounted) return;
+    if (added) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _isSubmittingQuick = false;
+        _errorText = isTr
+            ? 'Kalori kaydedilemedi. Bağlantınızı kontrol edip tekrar deneyin.'
+            : 'Could not log calories. Check your connection and try again.';
+      });
     }
   }
 
@@ -146,6 +217,184 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                 ],
               ),
               const SizedBox(height: 6),
+              if (widget.onFoodSelected == null) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('nutrition_catalog_search_tab'),
+                      label: Text(
+                        languageCode == 'tr'
+                            ? 'Katalogdan Ara'
+                            : 'Search Catalog',
+                      ),
+                      selected: !_isQuickCalorieMode,
+                      onSelected: (_) => setState(() {
+                        _isQuickCalorieMode = false;
+                        _errorText = null;
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('nutrition_quick_calorie_tab'),
+                      avatar: const Icon(
+                        Icons.local_fire_department_outlined,
+                        size: 16,
+                      ),
+                      label: Text(
+                        languageCode == 'tr'
+                            ? 'Hızlı Kalori Ekle'
+                            : 'Quick Calories',
+                      ),
+                      selected: _isQuickCalorieMode,
+                      onSelected: (_) => setState(() {
+                        _isQuickCalorieMode = true;
+                        _errorText = null;
+                      }),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_isQuickCalorieMode) ...[
+                Text(
+                  languageCode == 'tr'
+                      ? 'KYK menüsü veya hazır hesaplanmış öğünler için sadece kalori (isteğe bağlı makro) girebilirsiniz.'
+                      : 'Enter calories directly (with optional macros) for pre-calculated meals or cafeteria menus.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  l10n.nutritionTargetMealCategoryLabel,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final category in MealCategory.values)
+                      ChoiceChip(
+                        key: ValueKey('quick_cal_category_${category.name}'),
+                        label: Text(localizedMealCategoryName(l10n, category)),
+                        selected: _selectedCategory == category,
+                        onSelected: (_) =>
+                            setState(() => _selectedCategory = category),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('quick_calorie_kcal_input'),
+                  controller: _quickCaloriesController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: (_) => setState(() => _errorText = null),
+                  decoration: InputDecoration(
+                    labelText: languageCode == 'tr'
+                        ? 'Toplam Kalori (kcal) *'
+                        : 'Total Calories (kcal) *',
+                    hintText: '850',
+                    suffixText: 'kcal',
+                    prefixIcon: const Icon(Icons.local_fire_department_outlined),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('quick_calorie_label_input'),
+                  controller: _quickLabelController,
+                  decoration: InputDecoration(
+                    labelText: languageCode == 'tr'
+                        ? 'Öğün / Menü Adı (İsteğe bağlı)'
+                        : 'Meal / Menu Name (Optional)',
+                    hintText: languageCode == 'tr'
+                        ? 'örn. KYK Akşam Menüsü'
+                        : 'e.g. Cafeteria Dinner Menu',
+                    prefixIcon: const Icon(Icons.restaurant_menu_rounded),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('quick_calorie_protein_input'),
+                        controller: _quickProteinController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: '${l10n.homeMacroProtein} (g)',
+                          hintText: '0',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('quick_calorie_carbs_input'),
+                        controller: _quickCarbsController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: languageCode == 'tr' ? 'Karb (g)' : 'Carbs (g)',
+                          hintText: '0',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('quick_calorie_fat_input'),
+                        controller: _quickFatController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: '${l10n.homeMacroFat} (g)',
+                          hintText: '0',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_errorText != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _errorText!,
+                    key: const ValueKey('quick_calorie_error_text'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colorScheme.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: const ValueKey('quick_calorie_submit_button'),
+                    onPressed: _isSubmittingQuick
+                        ? null
+                        : () => _submitQuickCalorie(languageCode),
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: Text(
+                      languageCode == 'tr' ? 'Kalori Ekle' : 'Log Calories',
+                    ),
+                  ),
+                ),
+              ] else ...[
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
@@ -378,6 +627,7 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                     label: Text(l10n.nutritionConfirmAddFoodAction),
                   ),
                 ),
+              ],
               ],
             ],
           ),

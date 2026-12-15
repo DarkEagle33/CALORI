@@ -184,14 +184,21 @@ class GeminiVisionProvider(VisionProvider):
                     # Prevent thinking tokens from exhausting maxOutputTokens and truncating JSON
                     gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
                 request_payload["generationConfig"] = gen_cfg
+                has_more_fallbacks = idx < len(candidate_models) - 1
+                per_attempt_timeout = (
+                    min(self._timeout_seconds, 12.0)
+                    if has_more_fallbacks
+                    else max(self._timeout_seconds, 20.0)
+                )
                 try:
                     response = await client.post(
                         endpoint_url,
                         headers=headers,
                         json=request_payload,
+                        timeout=per_attempt_timeout,
                     )
                 except httpx.TimeoutException as exc:
-                    if idx < len(candidate_models) - 1:
+                    if has_more_fallbacks:
                         continue
                     raise VisionTimeoutError(
                         f"Gemini API request timed out after {self._timeout_seconds}s.",

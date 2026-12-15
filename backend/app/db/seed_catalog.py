@@ -201,3 +201,23 @@ async def seed_all_catalogs(session: AsyncSession) -> dict[str, int]:
         "foods_inserted": foods_added,
         "exercises_inserted": exercises_added,
     }
+
+
+async def _run_cli_seed() -> None:
+    """Idempotently seed production food and exercise catalogs from container startup."""
+    from app.core.database import AsyncSessionLocal, engine
+
+    async with AsyncSessionLocal() as session:
+        result = await seed_all_catalogs(session)
+        await session.commit()
+        print(
+            f"[seed_catalog] foods_inserted={result['foods_inserted']} "
+            f"exercises_inserted={result['exercises_inserted']}"
+        )
+    await engine.dispose()
+
+
+if __name__ == "__main__":
+    import asyncio
+
+    asyncio.run(_run_cli_seed())

@@ -46,7 +46,7 @@ class RemoteAiFoodAnalysisService implements AiFoodAnalysisServicePort {
       filename: 'meal.jpg',
       contentType: 'image/jpeg',
       fields: {'meal_type': _mealTypeKey(targetCategory)},
-      timeout: const Duration(seconds: 35),
+      timeout: const Duration(seconds: 50),
     );
 
     if (response is! Map<String, dynamic>) {

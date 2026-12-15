@@ -23,12 +23,16 @@ class NutritionScreen extends ConsumerWidget {
   Future<void> _openFoodSearchSheet(
     BuildContext context, {
     MealCategory initialCategory = MealCategory.breakfast,
+    bool initialQuickCalorieMode = false,
   }) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => FoodSearchSheet(initialCategory: initialCategory),
+      builder: (_) => FoodSearchSheet(
+        initialCategory: initialCategory,
+        initialQuickCalorieMode: initialQuickCalorieMode,
+      ),
     );
   }
 
@@ -219,11 +223,27 @@ class NutritionScreen extends ConsumerWidget {
           subtitle: l10n.nutritionMealsLoggedCount(
             summary.categoriesWithEntriesCount,
           ),
-          trailing: FilledButton.icon(
-            key: const ValueKey('nutrition_open_search_button'),
-            onPressed: () => _openFoodSearchSheet(context),
-            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-            label: Text(l10n.nutritionLogFoodAction),
+          trailing: Wrap(
+            spacing: 6,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('nutrition_quick_calorie_button'),
+                onPressed: () => _openFoodSearchSheet(
+                  context,
+                  initialQuickCalorieMode: true,
+                ),
+                icon: const Icon(Icons.local_fire_department_outlined, size: 16),
+                label: Text(
+                  languageCode == 'tr' ? 'Hızlı Kalori' : 'Quick kcal',
+                ),
+              ),
+              FilledButton.icon(
+                key: const ValueKey('nutrition_open_search_button'),
+                onPressed: () => _openFoodSearchSheet(context),
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                label: Text(l10n.nutritionLogFoodAction),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

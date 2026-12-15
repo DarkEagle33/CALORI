@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     VISION_LIVE_CALLS_ENABLED: bool = False
     VISION_REQUIRE_EXPLICIT_CONSENT: bool = True
     ALLOW_MOCK_VISION: bool = True
-    VISION_REQUEST_TIMEOUT_SECONDS: float = Field(default=30.0, gt=1.0, le=60.0)
+    VISION_REQUEST_TIMEOUT_SECONDS: float = Field(default=35.0, gt=1.0, le=60.0)
     VISION_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1, le=120)
     VISION_MAX_IMAGE_BYTES: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
     VISION_MAX_IMAGE_DIMENSION: int = Field(default=4096, ge=100, le=8192)
@@ -67,7 +67,7 @@ class Settings(BaseSettings):
 
     # Commercial Vision Provider API Keys & Model Names (Phase 3.4.5A Readiness)
     GEMINI_API_KEY: str = Field(default="", repr=False)
-    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_API_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
     OPENAI_API_KEY: str = Field(default="", repr=False)
     OPENAI_MODEL: str = "gpt-6-luna"

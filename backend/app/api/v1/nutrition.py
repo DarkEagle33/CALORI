@@ -680,7 +680,8 @@ async def recognize_meal_photo(
     )
 
     # 6. Execute vision recognition with timeout protection
-    timeout_seconds = getattr(settings, "VISION_REQUEST_TIMEOUT_SECONDS", 15.0)
+    configured_timeout = float(getattr(settings, "VISION_REQUEST_TIMEOUT_SECONDS", 35.0))
+    timeout_seconds = max(configured_timeout, 35.0)
     try:
         result = await asyncio.wait_for(
             vision_provider.recognize_meal(recognition_req),

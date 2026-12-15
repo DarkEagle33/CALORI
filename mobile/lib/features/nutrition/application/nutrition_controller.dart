@@ -228,6 +228,48 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
     }
   }
 
+  /// Logs a pre-calculated calorie-only (or optional macro) meal entry such as
+  /// a KYK cafeteria menu or restaurant meal without needing a catalog item.
+  Future<bool> addQuickCalorieEntry({
+    required double caloriesKcal,
+    required MealCategory category,
+    String? label,
+    double proteinGrams = 0.0,
+    double carbsGrams = 0.0,
+    double fatGrams = 0.0,
+  }) async {
+    if (caloriesKcal.isNaN ||
+        caloriesKcal.isInfinite ||
+        caloriesKcal <= 0 ||
+        caloriesKcal > 10000) {
+      return false;
+    }
+    final cleanLabel = label?.trim() ?? '';
+    final quickFood = Food(
+      id: 'quick_cal_${DateTime.now().millisecondsSinceEpoch}',
+      nameEn: cleanLabel.isNotEmpty ? cleanLabel : 'Quick Calorie Entry',
+      nameTr: cleanLabel.isNotEmpty ? cleanLabel : 'Hızlı Kalori Girişi',
+      nutritionPer100g: MacronutrientValues(
+        caloriesKcal: NutritionCalculator.roundMetric(caloriesKcal),
+        proteinGrams:
+            NutritionCalculator.roundMetric(proteinGrams < 0 ? 0.0 : proteinGrams),
+        carbsGrams:
+            NutritionCalculator.roundMetric(carbsGrams < 0 ? 0.0 : carbsGrams),
+        fatGrams: NutritionCalculator.roundMetric(fatGrams < 0 ? 0.0 : fatGrams),
+      ),
+      defaultServing: const FoodServing(
+        labelEn: '1 meal',
+        labelTr: '1 öğün',
+        grams: 100.0,
+      ),
+    );
+    return addFoodToMeal(
+      food: quickFood,
+      portionGrams: 100.0,
+      category: category,
+    );
+  }
+
   Future<bool> updateMealItem({
     required String itemId,
     required double newPortionGrams,
