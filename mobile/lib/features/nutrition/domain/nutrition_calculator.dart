@@ -127,6 +127,8 @@ abstract final class DailyNutritionTargetCalculator {
     double? latestWeightKg,
     double? overrideCalorieTargetKcal,
     double? overrideProteinTargetGrams,
+    double? overrideCarbsTargetGrams,
+    double? overrideFatTargetGrams,
   }) {
     final hasOverrideCal =
         overrideCalorieTargetKcal != null && overrideCalorieTargetKcal > 0;
@@ -137,6 +139,7 @@ abstract final class DailyNutritionTargetCalculator {
     final weightKg = latestWeightKg ??
         record?.bodyMeasurements.currentWeightKg ??
         70.0;
+    final targetWeightKg = record?.fitnessGoalPreferences.targetWeightKg;
     final goal = record?.fitnessGoalPreferences.primaryGoal ??
         FitnessGoalType.maintainWeight;
     final pace =
@@ -191,12 +194,12 @@ abstract final class DailyNutritionTargetCalculator {
         FitnessGoalType.loseWeight =>
           strategy == WeightLossStrategy.musclePreservation
               ? switch (pace) {
-                  GoalPace.gradual => -250.0,
-                  GoalPace.steady => -350.0,
-                  GoalPace.focused => -450.0,
+                  GoalPace.gradual => -300.0,
+                  GoalPace.steady => -400.0,
+                  GoalPace.focused => -500.0,
                 }
               : switch (pace) {
-                  GoalPace.gradual => -300.0,
+                  GoalPace.gradual => -350.0,
                   GoalPace.steady => -500.0,
                   GoalPace.focused => -650.0,
                 },
@@ -225,41 +228,61 @@ abstract final class DailyNutritionTargetCalculator {
     }
 
     // 4. Protein target (g)
+    // When losing weight with a lower target weight, scale protein off target weight
+    // (approximating lean mass) so heavier users get a realistic, sustainable target (~1.8 g/kg total, ~2.15 g/kg target).
+    final bool hasLowerTargetWeight = goal == FitnessGoalType.loseWeight &&
+        targetWeightKg != null &&
+        targetWeightKg >= 35.0 &&
+        targetWeightKg < weightKg;
+    final referenceWeightKg = hasLowerTargetWeight ? targetWeightKg : weightKg;
+
     double proteinGrams;
     if (overrideProteinTargetGrams != null && overrideProteinTargetGrams > 0) {
       proteinGrams = overrideProteinTargetGrams.roundToDouble();
     } else {
-      final proteinPerKg = switch (goal) {
+      final rawProtein = switch (goal) {
         FitnessGoalType.loseWeight =>
-          strategy == WeightLossStrategy.musclePreservation ? 2.2 : 1.8,
-        FitnessGoalType.buildMuscle => 2.0,
+          strategy == WeightLossStrategy.musclePreservation
+              ? (hasLowerTargetWeight ? targetWeightKg * 2.15 : weightKg * 1.85)
+              : (hasLowerTargetWeight ? targetWeightKg * 1.8 : weightKg * 1.6),
+        FitnessGoalType.buildMuscle => weightKg * 2.0,
         FitnessGoalType.gainWeight ||
         FitnessGoalType.maintainWeight ||
         FitnessGoalType.improveGeneralFitness =>
-          1.6,
+          weightKg * 1.6,
       };
       final maxProteinFromCalories = (targetCalories * 0.40) / 4.0;
       proteinGrams =
-          (weightKg * proteinPerKg).clamp(50.0, maxProteinFromCalories).roundToDouble();
+          rawProtein.clamp(50.0, maxProteinFromCalories).roundToDouble();
     }
 
-    // 5. Fat target (g) — 25% of calories (30% for maintenance/fitness), min 0.7 g/kg
-    final fatShare = (goal == FitnessGoalType.maintainWeight ||
-            goal == FitnessGoalType.improveGeneralFitness)
-        ? 0.28
-        : 0.25;
-    final fatFromShare = (targetCalories * fatShare) / 9.0;
-    final minFat = weightKg * 0.7;
-    final maxFat = ((targetCalories - (proteinGrams * 4.0)) * 0.65) / 9.0;
-    final fatGrams = (fatFromShare < minFat ? minFat : fatFromShare)
-        .clamp(30.0, maxFat > 30.0 ? maxFat : 30.0)
-        .roundToDouble();
+    // 5. Fat target (g) — 26% of calories (28% for maintenance/fitness), min 0.75 g/kg reference weight
+    final double fatGrams;
+    if (overrideFatTargetGrams != null && overrideFatTargetGrams > 0) {
+      fatGrams = overrideFatTargetGrams.roundToDouble();
+    } else {
+      final fatShare = (goal == FitnessGoalType.maintainWeight ||
+              goal == FitnessGoalType.improveGeneralFitness)
+          ? 0.28
+          : 0.26;
+      final fatFromShare = (targetCalories * fatShare) / 9.0;
+      final minFat = referenceWeightKg * 0.75;
+      final maxFat = ((targetCalories - (proteinGrams * 4.0)) * 0.65) / 9.0;
+      fatGrams = (fatFromShare < minFat ? minFat : fatFromShare)
+          .clamp(30.0, maxFat > 30.0 ? maxFat : 30.0)
+          .roundToDouble();
+    }
 
-    // 6. Carbs target (g) — remaining calories
-    final remainingForCarbs =
-        targetCalories - (proteinGrams * 4.0) - (fatGrams * 9.0);
-    final carbsGrams =
-        (remainingForCarbs > 0 ? remainingForCarbs / 4.0 : 0.0).roundToDouble();
+    // 6. Carbs target (g) — remaining calories (or explicit manual override)
+    final double carbsGrams;
+    if (overrideCarbsTargetGrams != null && overrideCarbsTargetGrams >= 0) {
+      carbsGrams = overrideCarbsTargetGrams.roundToDouble();
+    } else {
+      final remainingForCarbs =
+          targetCalories - (proteinGrams * 4.0) - (fatGrams * 9.0);
+      carbsGrams =
+          (remainingForCarbs > 0 ? remainingForCarbs / 4.0 : 0.0).roundToDouble();
+    }
 
     return DailyNutritionTargets(
       caloriesKcal: targetCalories,
@@ -273,19 +296,19 @@ abstract final class DailyNutritionTargetCalculator {
     if (record.activityLevel != null) {
       return switch (record.activityLevel!) {
         ActivityLevel.sedentary => 1.2,
-        ActivityLevel.lightlyActive => 1.375,
-        ActivityLevel.moderatelyActive => 1.55,
-        ActivityLevel.veryActive => 1.725,
-        ActivityLevel.extremelyActive => 1.9,
+        ActivityLevel.lightlyActive => 1.35,
+        ActivityLevel.moderatelyActive => 1.45,
+        ActivityLevel.veryActive => 1.6,
+        ActivityLevel.extremelyActive => 1.75,
       };
     }
 
     final profile = record.activityProfile;
     final base = switch (profile.lifestyleActivityLevel) {
       LifestyleActivityLevel.mostlySitting => 1.2,
-      LifestyleActivityLevel.lightlyActive => 1.35,
-      LifestyleActivityLevel.mostlyStanding => 1.5,
-      LifestyleActivityLevel.physicallyDemanding => 1.7,
+      LifestyleActivityLevel.lightlyActive => 1.25,
+      LifestyleActivityLevel.mostlyStanding => 1.38,
+      LifestyleActivityLevel.physicallyDemanding => 1.55,
     };
 
     var weeklyExerciseMinutes = 0;
@@ -311,7 +334,7 @@ abstract final class DailyNutritionTargetCalculator {
       weeklyExerciseMinutes += sport.sessionsPerWeek * sport.minutesPerSession;
     }
 
-    final exerciseBonus = ((weeklyExerciseMinutes / 60.0) * 0.045).clamp(0.0, 0.45);
-    return (base + exerciseBonus).clamp(1.2, 1.95);
+    final exerciseBonus = ((weeklyExerciseMinutes / 60.0) * 0.032).clamp(0.0, 0.35);
+    return (base + exerciseBonus).clamp(1.2, 1.85);
   }
 }

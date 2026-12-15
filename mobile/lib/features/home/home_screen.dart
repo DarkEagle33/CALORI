@@ -13,8 +13,10 @@ import '../auth/application/auth_controller.dart';
 import '../companion/domain/companion_models.dart';
 import '../companion/presentation/kibo_chat_screen.dart';
 import '../companion/presentation/kibo_companion_banner.dart';
+import '../nutrition/application/custom_daily_targets_controller.dart';
 import '../nutrition/application/nutrition_controller.dart';
 import '../nutrition/domain/nutrition_calculator.dart';
+import '../nutrition/presentation/custom_daily_targets_sheet.dart';
 import '../onboarding/application/onboarding_controller.dart';
 import '../workout/application/workout_controller.dart';
 
@@ -69,12 +71,14 @@ class HomeScreen extends ConsumerWidget {
               ? analyticsState.weightHistory.measurements.last.weightKg
               : onboardingState.completedRecord?.bodyMeasurements.currentWeightKg;
 
-      final targets = DailyNutritionTargetCalculator.calculateFromProfile(
+      final customTargetsState = ref.watch(customDailyTargetsProvider);
+      final autoTargets = DailyNutritionTargetCalculator.calculateFromProfile(
         record: onboardingState.completedRecord,
         latestWeightKg: latestWeightKg,
         overrideCalorieTargetKcal: summary.optionalCalorieTargetKcal,
         overrideProteinTargetGrams: summary.optionalProteinTargetGrams,
       );
+      final targets = customTargetsState.resolveEffectiveTargets(autoTargets);
 
       final String calorieSubtitle;
       final double calorieProgress;
@@ -186,6 +190,31 @@ class HomeScreen extends ConsumerWidget {
             leadingIcon: Icons.local_fire_department_rounded,
             title: l10n.homeDailyCalorieTitle,
             subtitle: targets == null ? calorieSubtitle : null,
+            trailing: TextButton.icon(
+              key: const ValueKey('home_edit_daily_targets_button'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: () {
+                showModalBottomSheet<bool>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  builder: (_) => CustomDailyTargetsSheet(
+                    autoCalculatedTargets: autoTargets,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.tune_rounded, size: 16),
+              label: Text(
+                customTargetsState.isActiveDayBoost
+                    ? (isTr ? '+200 Spor' : '+200 Active')
+                    : (customTargetsState.hasValidCustomValues
+                        ? (isTr ? 'Özel' : 'Custom')
+                        : (isTr ? 'Düzenle' : 'Edit')),
+              ),
+            ),
             child: targets != null && targets.caloriesKcal > 0
                 ? Row(
                     children: [

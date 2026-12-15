@@ -6,12 +6,16 @@ import '../../core/config/app_config.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/theme/calori_theme_palette.dart';
 import '../../core/widgets/premium_section_card.dart';
+import '../analytics/application/analytics_controller.dart';
 import '../auth/application/auth_controller.dart';
 import '../companion/domain/companion_models.dart';
 import '../companion/presentation/kibo_companion_banner.dart';
+import '../onboarding/application/onboarding_controller.dart';
+import 'application/custom_daily_targets_controller.dart';
 import 'application/image_acquisition_controller.dart';
 import 'application/nutrition_controller.dart';
 import 'domain/image_acquisition_models.dart';
+import 'domain/nutrition_calculator.dart';
 import 'domain/nutrition_models.dart';
 import 'presentation/ai_photo_analysis_sheet.dart';
 import 'presentation/food_search_sheet.dart';
@@ -144,8 +148,42 @@ class NutritionScreen extends ConsumerWidget {
     final controller = ref.read(nutritionControllerProvider.notifier);
     final summary = state.dailySummary;
     final totals = summary.dailyTotals;
-    final calorieTarget = summary.optionalCalorieTargetKcal;
-    final remainingCalories = summary.remainingCaloriesKcal;
+
+    double? calorieTarget = summary.optionalCalorieTargetKcal;
+    double? proteinTarget = summary.optionalProteinTargetGrams;
+    double? carbsTarget;
+    double? fatTarget;
+
+    if (!isDevMode) {
+      final onboardingState = ref.watch(onboardingControllerProvider);
+      final analyticsState = ref.watch(analyticsControllerProvider);
+      final customTargetsState = ref.watch(customDailyTargetsProvider);
+      final latestWeightKg =
+          analyticsState.weightHistory.measurements.isNotEmpty
+              ? analyticsState.weightHistory.measurements.last.weightKg
+              : onboardingState.completedRecord?.bodyMeasurements.currentWeightKg;
+      final autoTargets = DailyNutritionTargetCalculator.calculateFromProfile(
+        record: onboardingState.completedRecord,
+        latestWeightKg: latestWeightKg,
+        overrideCalorieTargetKcal: summary.optionalCalorieTargetKcal,
+        overrideProteinTargetGrams: summary.optionalProteinTargetGrams,
+      );
+      final effectiveTargets =
+          customTargetsState.resolveEffectiveTargets(autoTargets);
+      if (effectiveTargets != null) {
+        calorieTarget = effectiveTargets.caloriesKcal;
+        proteinTarget = effectiveTargets.proteinGrams;
+        carbsTarget = effectiveTargets.carbsGrams;
+        fatTarget = effectiveTargets.fatGrams;
+      }
+    }
+
+    final remainingCalories = calorieTarget != null
+        ? NutritionCalculator.calculateRemainingCalories(
+            consumedCaloriesKcal: totals.caloriesKcal,
+            optionalCalorieTargetKcal: calorieTarget,
+          )
+        : null;
 
     return ListView(
       key: const PageStorageKey<String>('shell_tab_nutrition'),
@@ -364,7 +402,7 @@ class NutritionScreen extends ConsumerWidget {
                       tileKey: const ValueKey('nutrition_macro_protein_tile'),
                       label: l10n.homeMacroProtein,
                       grams: totals.proteinGrams,
-                      targetGrams: summary.optionalProteinTargetGrams,
+                      targetGrams: proteinTarget,
                       accentColor: tokens?.macroProtein ?? colorScheme.primary,
                     ),
                   ),
@@ -374,6 +412,7 @@ class NutritionScreen extends ConsumerWidget {
                       tileKey: const ValueKey('nutrition_macro_carbs_tile'),
                       label: l10n.homeMacroCarbs,
                       grams: totals.carbsGrams,
+                      targetGrams: carbsTarget,
                       accentColor: tokens?.macroCarbs ?? colorScheme.secondary,
                     ),
                   ),
@@ -383,6 +422,7 @@ class NutritionScreen extends ConsumerWidget {
                       tileKey: const ValueKey('nutrition_macro_fat_tile'),
                       label: l10n.homeMacroFat,
                       grams: totals.fatGrams,
+                      targetGrams: fatTarget,
                       accentColor: tokens?.macroFat ?? colorScheme.tertiary,
                     ),
                   ),

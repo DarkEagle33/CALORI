@@ -20,6 +20,9 @@ import '../auth/application/auth_controller.dart';
 import '../companion/application/companion_controller.dart';
 import '../companion/domain/companion_models.dart';
 import '../companion/presentation/kibo_companion_banner.dart';
+import '../nutrition/application/custom_daily_targets_controller.dart';
+import '../nutrition/domain/nutrition_calculator.dart';
+import '../nutrition/presentation/custom_daily_targets_sheet.dart';
 import '../onboarding/application/onboarding_controller.dart';
 import '../onboarding/domain/onboarding_models.dart';
 import 'application/profile_settings_controller.dart';
@@ -122,6 +125,7 @@ class ProfileScreen extends ConsumerWidget {
     final completedRecord =
         ref.watch(onboardingControllerProvider).completedRecord;
     final analyticsState = ref.watch(analyticsControllerProvider);
+    final customTargetsState = ref.watch(customDailyTargetsProvider);
     final settingsState = ref.watch(profileSettingsControllerProvider);
     final settingsController =
         ref.read(profileSettingsControllerProvider.notifier);
@@ -357,6 +361,82 @@ class ProfileScreen extends ConsumerWidget {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 12),
+
+        // 2B. Custom Daily Calorie & Macro Target Section
+        Builder(
+          builder: (context) {
+            final isTr = Localizations.localeOf(context).languageCode == 'tr';
+            final autoTargets = DailyNutritionTargetCalculator.calculateFromProfile(
+              record: completedRecord,
+              latestWeightKg: latestValidWeightKg,
+            );
+            final effectiveTargets =
+                customTargetsState.resolveEffectiveTargets(autoTargets);
+            Future<void> openTargetsSheet() async {
+              final saved = await showModalBottomSheet<bool>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                builder: (_) => CustomDailyTargetsSheet(
+                  autoCalculatedTargets: autoTargets,
+                ),
+              );
+              if (saved == true && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(l10n.profileSaveSuccessMsg)),
+                );
+              }
+            }
+
+            return PremiumSectionCard(
+              key: const Key('profile_daily_targets_card'),
+              leadingIcon: Icons.local_fire_department_outlined,
+              title: isTr
+                  ? 'Günlük Kalori & Makro Hedefi'
+                  : 'Daily Calorie & Macro Target',
+              subtitle: customTargetsState.hasValidCustomValues
+                  ? (isTr
+                      ? 'Özel manuel hedef aktif'
+                      : 'Custom manual target active')
+                  : (isTr
+                      ? 'Profiline göre otomatik hesaplanıyor'
+                      : 'Calculated automatically from your profile'),
+              onTap: openTargetsSheet,
+              trailing: TextButton.icon(
+                key: const Key('profile_edit_daily_targets_button'),
+                onPressed: openTargetsSheet,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: Text(isTr ? 'Düzenle' : 'Edit'),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ProfileKeyValueRow(
+                    label: isTr ? 'Günlük Kalori' : 'Daily Calories',
+                    value: effectiveTargets != null
+                        ? '${effectiveTargets.caloriesKcal.toStringAsFixed(0)} kcal'
+                        : l10n.onboardingNotProvided,
+                  ),
+                  _ProfileKeyValueRow(
+                    label: isTr ? 'Makrolar (P / K / Y)' : 'Macros (P / C / F)',
+                    value: effectiveTargets != null
+                        ? '${effectiveTargets.proteinGrams.toStringAsFixed(0)}g / '
+                            '${effectiveTargets.carbsGrams.toStringAsFixed(0)}g / '
+                            '${effectiveTargets.fatGrams.toStringAsFixed(0)}g'
+                        : l10n.onboardingNotProvided,
+                  ),
+                  _ProfileKeyValueRow(
+                    label: isTr ? 'Ekstra Spor / Halı Saha' : 'Extra Activity Day',
+                    value: customTargetsState.isActiveDayBoost
+                        ? (isTr ? 'Açık (+200 kcal)' : 'On (+200 kcal)')
+                        : (isTr ? 'Kapalı (Normal Gün)' : 'Off (Normal Day)'),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
         const SizedBox(height: 12),
 
