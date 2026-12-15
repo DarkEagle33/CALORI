@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/calori_theme_palette.dart';
@@ -32,7 +34,7 @@ class PremiumSectionCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: tokens?.cardSurface ?? colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: tokens?.borderOutline ?? colorScheme.outline,
           width: 1,
@@ -40,17 +42,17 @@ class PremiumSectionCard extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: tokens?.softShadow ?? Colors.black.withValues(alpha: 0.04),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           child: Padding(
             padding: padding,
             child: Column(
@@ -224,5 +226,104 @@ class CompactMetricCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Smooth animated circular progress ring used for Hero Calorie Countdown and Macro Rings.
+class CaloriRingGauge extends StatelessWidget {
+  const CaloriRingGauge({
+    super.key,
+    required this.progress,
+    required this.color,
+    required this.trackColor,
+    required this.size,
+    this.strokeWidth = 10,
+    this.child,
+  });
+
+  final double progress;
+  final Color color;
+  final Color trackColor;
+  final double size;
+  final double strokeWidth;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final clamped = progress.clamp(0.0, 1.0);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: clamped),
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeOutCubic,
+      builder: (context, animatedValue, _) {
+        return SizedBox(
+          width: size,
+          height: size,
+          child: CustomPaint(
+            painter: _CaloriRingPainter(
+              progress: animatedValue,
+              color: color,
+              trackColor: trackColor,
+              strokeWidth: strokeWidth,
+            ),
+            child: child != null ? Center(child: child) : null,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CaloriRingPainter extends CustomPainter {
+  const _CaloriRingPainter({
+    required this.progress,
+    required this.color,
+    required this.trackColor,
+    required this.strokeWidth,
+  });
+
+  final double progress;
+  final Color color;
+  final Color trackColor;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) - strokeWidth) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawCircle(center, radius, trackPaint);
+
+    if (progress > 0.001) {
+      final sweepAngle = 2 * math.pi * progress;
+      final valuePaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round;
+
+      canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        sweepAngle,
+        false,
+        valuePaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CaloriRingPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.color != color ||
+        oldDelegate.trackColor != trackColor ||
+        oldDelegate.strokeWidth != strokeWidth;
   }
 }

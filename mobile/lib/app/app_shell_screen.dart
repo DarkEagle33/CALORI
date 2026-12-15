@@ -11,7 +11,13 @@ import '../features/companion/application/companion_controller.dart';
 import '../features/companion/domain/companion_models.dart';
 import '../features/companion/presentation/kibo_chat_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/nutrition/application/image_acquisition_controller.dart';
+import '../features/nutrition/application/nutrition_controller.dart';
+import '../features/nutrition/domain/image_acquisition_models.dart';
+import '../features/nutrition/domain/nutrition_models.dart';
 import '../features/nutrition/nutrition_screen.dart';
+import '../features/nutrition/presentation/ai_photo_analysis_sheet.dart';
+import '../features/nutrition/presentation/food_search_sheet.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/workout/workout_screen.dart';
 
@@ -56,22 +62,186 @@ class AppShellScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final languageCode = Localizations.localeOf(context).languageCode;
+    final isTr = languageCode == 'tr';
     final activeDestination = ref.watch(selectedShellDestinationProvider);
+    final showQuickAddFab = activeDestination == AppShellDestination.home ||
+        activeDestination == AppShellDestination.nutrition;
+
+    Future<void> triggerPhotoFromShell(ImageAcquisitionSource source) async {
+      final controller = ref.read(nutritionControllerProvider.notifier);
+      final imageController =
+          ref.read(imageAcquisitionControllerProvider.notifier);
+      final sourceType =
+          source == ImageAcquisitionSource.camera ? 'Camera' : 'Gallery';
+      controller.discardAiEstimate();
+      final acquisitionFuture = imageController.acquireImage(source);
+      Future<void>? analysisFuture;
+      if (isDevMode) {
+        analysisFuture = controller.startAiPhotoAnalysis(
+          sourceType: sourceType,
+          targetCategory: MealCategory.lunch,
+        );
+      } else {
+        analysisFuture = acquisitionFuture.then((acquiredOk) async {
+          if (!acquiredOk) return;
+          final acquired =
+              ref.read(imageAcquisitionControllerProvider).acquiredImage;
+          if (acquired == null) return;
+          await controller.startAiPhotoAnalysis(
+            sourceType: sourceType,
+            targetCategory: MealCategory.lunch,
+            acquiredImage: acquired,
+          );
+        });
+      }
+      if (!context.mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => const AiPhotoAnalysisSheet(),
+      );
+      await acquisitionFuture;
+      await analysisFuture;
+    }
+
+    Future<void> openQuickActionMenu() async {
+      await showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (sheetCtx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colorScheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  isTr ? 'Hızlı Öğün Ekle' : 'Quick Log Meal',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const ValueKey('shell_quick_camera_button'),
+                        onPressed: () {
+                          Navigator.of(sheetCtx).pop();
+                          triggerPhotoFromShell(ImageAcquisitionSource.camera);
+                        },
+                        icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                        label: Text(isTr ? 'Fotoğraf Çek' : 'Take Photo'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('shell_quick_gallery_button'),
+                        onPressed: () {
+                          Navigator.of(sheetCtx).pop();
+                          triggerPhotoFromShell(ImageAcquisitionSource.gallery);
+                        },
+                        icon: const Icon(Icons.photo_library_outlined, size: 18),
+                        label: Text(isTr ? 'Galeriden' : 'Gallery'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        key: const ValueKey('shell_quick_kcal_button'),
+                        onPressed: () {
+                          Navigator.of(sheetCtx).pop();
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            builder: (_) => const FoodSearchSheet(
+                              initialQuickCalorieMode: true,
+                            ),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.local_fire_department_outlined,
+                          size: 18,
+                        ),
+                        label: Text(isTr ? 'Hızlı Kalori' : 'Quick kcal'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('shell_quick_search_button'),
+                        onPressed: () {
+                          Navigator.of(sheetCtx).pop();
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            builder: (_) => const FoodSearchSheet(),
+                          );
+                        },
+                        icon: const Icon(Icons.search_rounded, size: 18),
+                        label: Text(isTr ? 'Besin Ara' : 'Search Food'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.appTitle),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(l10n.appTitle),
+          ],
+        ),
         actions: [
           IconButton(
             key: const Key('app_bar_ai_assistant_button'),
             tooltip: l10n.aiAssistantTitle,
             onPressed: () => KiboChatScreen.open(context),
-            icon: Icon(
-              Icons.auto_awesome_rounded,
-              color: colorScheme.primary,
+            icon: Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                size: 19,
+                color: colorScheme.primary,
+              ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
         ],
       ),
       body: Center(
@@ -83,11 +253,33 @@ class AppShellScreen extends ConsumerWidget {
           ),
         ),
       ),
+      floatingActionButton: showQuickAddFab
+          ? FloatingActionButton.extended(
+              key: const ValueKey('shell_quick_add_fab'),
+              onPressed: openQuickActionMenu,
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
+              elevation: 3,
+              icon: const Icon(Icons.photo_camera_outlined, size: 20),
+              label: Text(
+                isTr ? 'Öğün Ekle' : 'Log Meal',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            )
+          : null,
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
+          color: colorScheme.surface,
           border: Border(
             top: BorderSide(color: theme.dividerColor, width: 1),
           ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 16,
+              offset: const Offset(0, -4),
+            ),
+          ],
         ),
         child: NavigationBar(
           key: const Key('calori_bottom_navigation'),

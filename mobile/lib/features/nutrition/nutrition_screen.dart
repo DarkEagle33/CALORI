@@ -141,7 +141,7 @@ class NutritionScreen extends ConsumerWidget {
 
     return ListView(
       key: const PageStorageKey<String>('shell_tab_nutrition'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
       children: [
         const KiboCompanionBanner(
           screenContext: KiboCompanionContext.nutrition,

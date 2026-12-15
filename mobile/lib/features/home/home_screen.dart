@@ -173,66 +173,138 @@ class HomeScreen extends ConsumerWidget {
 
       return ListView(
         key: const PageStorageKey<String>('shell_tab_home'),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
         children: [
           KiboCompanionBanner(
             screenContext: KiboCompanionContext.home,
             onOpenAiAssistant: () => KiboChatScreen.open(context),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // 1. Daily Calorie Summary (Real user state — remaining countdown)
+          // 1. Hero Daily Calorie Ring Card (Remaining Countdown)
           PremiumSectionCard(
-            leadingIcon: Icons.local_fire_department_outlined,
+            leadingIcon: Icons.local_fire_department_rounded,
             title: l10n.homeDailyCalorieTitle,
-            subtitle: calorieSubtitle,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: calorieProgress,
-                    minHeight: 10,
-                    backgroundColor: tokens?.mutedSurface ??
-                        colorScheme.surfaceContainerHighest,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(colorScheme.primary),
+            subtitle: targets == null ? calorieSubtitle : null,
+            child: targets != null && targets.caloriesKcal > 0
+                ? Row(
+                    children: [
+                      CaloriRingGauge(
+                        key: const ValueKey('home_calorie_ring_gauge'),
+                        progress: calorieProgress,
+                        color: (targets.caloriesKcal - totals.caloriesKcal) < 0
+                            ? colorScheme.error
+                            : colorScheme.primary,
+                        trackColor: tokens?.mutedSurface ??
+                            colorScheme.surfaceContainerHighest,
+                        size: 124,
+                        strokeWidth: 11,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              (targets.caloriesKcal - totals.caloriesKcal)
+                                  .abs()
+                                  .toStringAsFixed(0),
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                                color: (targets.caloriesKcal -
+                                            totals.caloriesKcal) <
+                                        0
+                                    ? colorScheme.error
+                                    : colorScheme.onSurface,
+                              ),
+                            ),
+                            Text(
+                              (targets.caloriesKcal - totals.caloriesKcal) >= 0
+                                  ? (isTr ? 'kcal kaldı' : 'kcal left')
+                                  : (isTr ? 'kcal aşıldı' : 'kcal over'),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _HeroCalorieStatRow(
+                              icon: Icons.flag_outlined,
+                              label: isTr ? 'Günlük Hedef' : 'Daily Target',
+                              value:
+                                  '${targets.caloriesKcal.toStringAsFixed(0)} kcal',
+                              accentColor: colorScheme.primary,
+                            ),
+                            const SizedBox(height: 12),
+                            _HeroCalorieStatRow(
+                              icon: Icons.restaurant_rounded,
+                              label: isTr ? 'Tüketilen' : 'Consumed',
+                              value:
+                                  '${totals.caloriesKcal.toStringAsFixed(0)} kcal',
+                              accentColor:
+                                  tokens?.macroCarbs ?? colorScheme.tertiary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: calorieProgress,
+                      minHeight: 10,
+                      backgroundColor: tokens?.mutedSurface ??
+                          colorScheme.surfaceContainerHighest,
+                      valueColor:
+                          AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                    ),
                   ),
-                ),
-              ],
-            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // 2. Macronutrient Summary (Real user state — remaining countdown)
+          // 2. Macronutrient Ring Trio (Remaining Countdown)
           PremiumSectionCard(
             leadingIcon: Icons.pie_chart_outline_rounded,
             title: l10n.homeMacroSummaryTitle,
             child: Row(
               children: [
                 Expanded(
-                  child: _MacroPill(
+                  child: _MacroRingTile(
                     label: l10n.homeMacroProtein,
-                    value: proteinValue,
+                    remainingText: proteinValue,
+                    targetText: targets != null
+                        ? '${targets.proteinGrams.toStringAsFixed(0)}g'
+                        : null,
                     progress: proteinProgress,
                     color: tokens?.macroProtein ?? colorScheme.primary,
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _MacroPill(
+                  child: _MacroRingTile(
                     label: l10n.homeMacroCarbs,
-                    value: carbsValue,
+                    remainingText: carbsValue,
+                    targetText: targets != null
+                        ? '${targets.carbsGrams.toStringAsFixed(0)}g'
+                        : null,
                     progress: carbsProgress,
                     color: tokens?.macroCarbs ?? colorScheme.tertiary,
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _MacroPill(
+                  child: _MacroRingTile(
                     label: l10n.homeMacroFat,
-                    value: fatValue,
+                    remainingText: fatValue,
+                    targetText: targets != null
+                        ? '${targets.fatGrams.toStringAsFixed(0)}g'
+                        : null,
                     progress: fatProgress,
                     color: tokens?.macroFat ?? colorScheme.secondary,
                   ),
@@ -240,7 +312,7 @@ class HomeScreen extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
           // 3. Water and Activity Cards (Real user state)
           Row(
@@ -252,6 +324,9 @@ class HomeScreen extends ConsumerWidget {
                   value: waterValue,
                   accentColor: tokens?.hydrationAccent ?? colorScheme.primary,
                   progress: waterProgress,
+                  onTap: () => ref
+                      .read(nutritionControllerProvider.notifier)
+                      .addWater250Ml(),
                 ),
               ),
               const SizedBox(width: 12),
@@ -527,6 +602,142 @@ class _MacroPill extends StatelessWidget {
               valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeroCalorieStatRow extends StatelessWidget {
+  const _HeroCalorieStatRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.accentColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: accentColor.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 18, color: accentColor),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                value,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MacroRingTile extends StatelessWidget {
+  const _MacroRingTile({
+    required this.label,
+    required this.remainingText,
+    required this.progress,
+    required this.color,
+    this.targetText,
+  });
+
+  final String label;
+  final String remainingText;
+  final String? targetText;
+  final double progress;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      decoration: BoxDecoration(
+        color: tokens?.mutedSurface.withValues(alpha: 0.65) ??
+            colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+        ),
+      ),
+      child: Column(
+        children: [
+          CaloriRingGauge(
+            progress: progress,
+            color: color,
+            trackColor: colorScheme.surface,
+            size: 56,
+            strokeWidth: 6,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  remainingText.split(' ').first,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurface,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (targetText != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              '/ $targetText',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontSize: 10.5,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ],
       ),
     );
