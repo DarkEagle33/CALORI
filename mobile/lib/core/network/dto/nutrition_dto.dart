@@ -121,6 +121,7 @@ class FoodCatalogItemDto {
         labelTr: '${defaultPortionGrams.round()}g porsiyon',
         grams: defaultPortionGrams,
       ),
+      category: category,
       isDevelopmentMockData: isMockCatalogItem,
     );
   }
@@ -755,6 +756,7 @@ class CatalogMatchCandidateDto {
         labelTr: '${defaultPortionGrams.round()}g',
         grams: defaultPortionGrams,
       ),
+      category: category,
       isDevelopmentMockData: false,
     );
   }

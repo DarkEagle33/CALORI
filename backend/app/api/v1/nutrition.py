@@ -121,7 +121,7 @@ async def list_food_catalog(
     current_user: CurrentUserDep,
     query: Annotated[str | None, Query(description="Search by EN or TR name")] = None,
     category: Annotated[str | None, Query(description="Filter by category")] = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    limit: Annotated[int, Query(ge=1, le=500)] = 300,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[FoodCatalogItemResponse]:
     """Search and browse food catalog items accessible to the authenticated user."""
@@ -515,7 +515,7 @@ async def list_analyses(
     session: RlsDbSessionDep,
     current_user: CurrentUserDep,
     status_filter: Annotated[str | None, Query(alias="status", description="Filter by status")] = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    limit: Annotated[int, Query(ge=1, le=500)] = 300,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[AIFoodAnalysisResponse]:
     """List AI food recognition drafts for the authenticated user."""

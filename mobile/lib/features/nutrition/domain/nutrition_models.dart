@@ -95,6 +95,7 @@ class Food {
     required this.nameTr,
     required this.nutritionPer100g,
     required this.defaultServing,
+    this.category = 'general',
     this.isDevelopmentMockData = true,
   });
 
@@ -103,6 +104,7 @@ class Food {
   final String nameTr;
   final MacronutrientValues nutritionPer100g;
   final FoodServing defaultServing;
+  final String category;
   final bool isDevelopmentMockData;
 
   String localizedName(String languageCode) {

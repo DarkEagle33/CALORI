@@ -53,6 +53,7 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
   Food? _selectedFood;
   late MealCategory _selectedCategory;
   late bool _isQuickCalorieMode;
+  String? _selectedCatalogFilter;
   bool _isSubmittingQuick = false;
   String? _errorText;
 
@@ -436,67 +437,115 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                   isDense: true,
                 ),
               ),
-              const SizedBox(height: 12),
-              if (state.searchResults.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Text(
-                    l10n.nutritionSearchNoResults,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: state.searchResults.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final food = state.searchResults[index];
-                      final isSelected = selectedFood?.id == food.id;
-                      final refMacros = food.nutritionPer100g;
-
-                      return ListTile(
-                        key: ValueKey('food_search_result_${food.id}'),
-                        dense: true,
-                        selected: isSelected,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        title: Text(
-                          food.localizedName(languageCode),
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: isSelected
-                                ? FontWeight.w800
-                                : FontWeight.w600,
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final entry in <(String?, String, String)>[
+                      (null, 'Tümü', 'All'),
+                      ('breakfast', 'Kahvaltı', 'Breakfast'),
+                      ('main', 'Ana Yemek', 'Main Dishes'),
+                      ('soup', 'Çorba', 'Soups'),
+                      ('grain', 'Pilav & Makarna', 'Grains'),
+                      ('dessert', 'Tatlı', 'Desserts'),
+                      ('supplement', 'Destekler', 'Supplements'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          key: ValueKey(
+                            'food_catalog_filter_${entry.$1 ?? 'all'}',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            languageCode == 'tr' ? entry.$2 : entry.$3,
+                          ),
+                          selected: _selectedCatalogFilter == entry.$1,
+                          onSelected: (_) => setState(
+                            () => _selectedCatalogFilter = entry.$1,
                           ),
                         ),
-                        subtitle: Text(
-                          '100g: ${refMacros.caloriesKcal.toStringAsFixed(0)} kcal • '
-                          'P ${refMacros.proteinGrams.toStringAsFixed(1)}g • '
-                          'C ${refMacros.carbsGrams.toStringAsFixed(1)}g • '
-                          'F ${refMacros.fatGrams.toStringAsFixed(1)}g',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        trailing: Icon(
-                          isSelected
-                              ? Icons.check_circle_rounded
-                              : Icons.chevron_right_rounded,
-                          color: isSelected
-                              ? colorScheme.primary
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                        onTap: () => _selectFood(food),
-                      );
-                    },
-                  ),
+                      ),
+                  ],
                 ),
+              ),
+              const SizedBox(height: 10),
+              Builder(
+                builder: (context) {
+                  final filteredFoods = state.searchResults.where((f) {
+                    final filter = _selectedCatalogFilter;
+                    if (filter == null) return true;
+                    if (filter == 'main') {
+                      return f.category == 'main_dish' ||
+                          f.category == 'protein' ||
+                          f.category == 'legume';
+                    }
+                    return f.category == filter;
+                  }).toList(growable: false);
+
+                  if (filteredFoods.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        l10n.nutritionSearchNoResults,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    );
+                  }
+                  return ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: filteredFoods.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final food = filteredFoods[index];
+                        final isSelected = selectedFood?.id == food.id;
+                        final refMacros = food.nutritionPer100g;
+
+                        return ListTile(
+                          key: ValueKey('food_search_result_${food.id}'),
+                          dense: true,
+                          selected: isSelected,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          title: Text(
+                            food.localizedName(languageCode),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: isSelected
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '100g: ${refMacros.caloriesKcal.toStringAsFixed(0)} kcal • '
+                            'P ${refMacros.proteinGrams.toStringAsFixed(1)}g • '
+                            'C ${refMacros.carbsGrams.toStringAsFixed(1)}g • '
+                            'F ${refMacros.fatGrams.toStringAsFixed(1)}g',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          trailing: Icon(
+                            isSelected
+                                ? Icons.check_circle_rounded
+                                : Icons.chevron_right_rounded,
+                            color: isSelected
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                          onTap: () => _selectFood(food),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
               if (selectedFood != null) ...[
                 const Divider(height: 24),
                 Text(

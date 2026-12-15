@@ -74,7 +74,7 @@ async def search_food_catalog(
     """
     stmt = select(FoodCatalogItem).where(
         or_(
-            and_(FoodCatalogItem.created_by_user_id.is_(None), FoodCatalogItem.is_verified.is_(True)),
+            FoodCatalogItem.created_by_user_id.is_(None),
             FoodCatalogItem.created_by_user_id == user_id,
         )
     )

@@ -198,9 +198,9 @@ async def find_catalog_matches_for_item(
     tokens_tr = _extract_tokens(food_name_tr)
     all_tokens = tokens_en | tokens_tr
 
-    # Base query: visible catalog items (verified global OR owned by current user)
+    # Base query: visible catalog items (global OR owned by current user)
     base_filter = or_(
-        FoodCatalogItem.is_verified.is_(True),
+        FoodCatalogItem.created_by_user_id.is_(None),
         FoodCatalogItem.created_by_user_id == user_id,
     )
 
