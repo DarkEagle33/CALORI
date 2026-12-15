@@ -24,16 +24,117 @@ String localizedMealCategoryName(
   }
 }
 
+/// Turkish-aware, case-insensitive alphabetical comparator so all food tabs
+/// sort cleanly from A to Z (handling ç, ğ, ı, i, ö, ş, ü accurately).
+int _compareTurkishAlphabetical(String a, String b) {
+  const alphabetOrder = '0123456789abcçdefgğhıijklmnoöpqrsştuüvwxyz';
+  String normalize(String input) {
+    final buffer = StringBuffer();
+    for (final rune in input.trim().runes) {
+      final ch = String.fromCharCode(rune);
+      switch (ch) {
+        case 'I':
+          buffer.write('ı');
+        case 'İ':
+          buffer.write('i');
+        case 'Ç':
+          buffer.write('ç');
+        case 'Ğ':
+          buffer.write('ğ');
+        case 'Ö':
+          buffer.write('ö');
+        case 'Ş':
+          buffer.write('ş');
+        case 'Ü':
+          buffer.write('ü');
+        default:
+          buffer.write(ch.toLowerCase());
+      }
+    }
+    return buffer.toString();
+  }
+
+  final na = normalize(a);
+  final nb = normalize(b);
+  final minLen = na.length < nb.length ? na.length : nb.length;
+  for (var i = 0; i < minLen; i++) {
+    if (na[i] == nb[i]) continue;
+    final idxA = alphabetOrder.indexOf(na[i]);
+    final idxB = alphabetOrder.indexOf(nb[i]);
+    if (idxA != -1 && idxB != -1) {
+      return idxA.compareTo(idxB);
+    }
+    return na.codeUnitAt(i).compareTo(nb.codeUnitAt(i));
+  }
+  return na.length.compareTo(nb.length);
+}
+
+bool _matchesSupplementSubFilter(Food food, String? subFilter) {
+  if (subFilter == null) return true;
+  final text = '${food.nameTr} ${food.nameEn}'.toLowerCase();
+  switch (subFilter) {
+    case 'sup_protein':
+      return text.contains('protein') && !text.contains('bar') ||
+          text.contains('whey') ||
+          text.contains('kazein') ||
+          text.contains('casein') ||
+          text.contains('gainer') ||
+          text.contains('mass');
+    case 'sup_performance':
+      return text.contains('kreatin') ||
+          text.contains('creatine') ||
+          text.contains('bcaa') ||
+          text.contains('eaa') ||
+          text.contains('pre-workout') ||
+          text.contains('pre workout') ||
+          text.contains('glutamin') ||
+          text.contains('karnitin') ||
+          text.contains('carnitine') ||
+          text.contains('arjinin') ||
+          text.contains('arginine') ||
+          text.contains('beta') ||
+          text.contains('kafein') ||
+          text.contains('caffeine') ||
+          text.contains('kolajen') ||
+          text.contains('collagen');
+    case 'sup_vitamin':
+      return text.contains('vitamin') ||
+          text.contains('omega') ||
+          text.contains('magnezyum') ||
+          text.contains('magnesium') ||
+          text.contains('çinko') ||
+          text.contains('zinc') ||
+          text.contains('zma') ||
+          text.contains('demir') ||
+          text.contains('iron') ||
+          text.contains('elektrolit') ||
+          text.contains('electrolyte');
+    case 'sup_bar':
+      return text.contains('bar') ||
+          text.contains('shake') ||
+          text.contains('içecek') ||
+          text.contains('drink') ||
+          text.contains('süt') ||
+          text.contains('milk') ||
+          text.contains('puding') ||
+          text.contains('pudding');
+    default:
+      return true;
+  }
+}
+
 /// Modal bottom sheet providing Food Search, Food Detail inspection,
 /// gram-based portion input, and Add-to-Meal action.
 class FoodSearchSheet extends ConsumerStatefulWidget {
   const FoodSearchSheet({
     super.key,
-    this.initialCategory = MealCategory.breakfast,
+    this.initialCategory = MealCategory.dinner,
     this.onFoodSelected,
     this.initialQuickCalorieMode = false,
     this.initialEatingOutMode = false,
     this.initialEatingOutSubFilter,
+    this.initialSupplementsMode = false,
+    this.initialSupplementSubFilter,
   });
 
   final MealCategory initialCategory;
@@ -41,6 +142,8 @@ class FoodSearchSheet extends ConsumerStatefulWidget {
   final bool initialQuickCalorieMode;
   final bool initialEatingOutMode;
   final String? initialEatingOutSubFilter;
+  final bool initialSupplementsMode;
+  final String? initialSupplementSubFilter;
 
   @override
   ConsumerState<FoodSearchSheet> createState() => _FoodSearchSheetState();
@@ -58,8 +161,10 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
   late MealCategory _selectedCategory;
   late bool _isQuickCalorieMode;
   late bool _isEatingOutMode;
+  late bool _isSupplementsMode;
   String? _selectedCatalogFilter;
   String? _selectedEatingOutSubFilter;
+  String? _selectedSupplementSubFilter;
   bool _isSubmittingQuick = false;
   String? _errorText;
 
@@ -71,7 +176,12 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
         widget.initialQuickCalorieMode && widget.onFoodSelected == null;
     _isEatingOutMode =
         widget.initialEatingOutMode && !_isQuickCalorieMode;
+    _isSupplementsMode =
+        widget.initialSupplementsMode &&
+        !_isQuickCalorieMode &&
+        !_isEatingOutMode;
     _selectedEatingOutSubFilter = widget.initialEatingOutSubFilter;
+    _selectedSupplementSubFilter = widget.initialSupplementSubFilter;
     Future.microtask(() {
       if (!mounted) return;
       final state = ref.read(nutritionControllerProvider);
@@ -239,10 +349,13 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                             ? 'Katalogdan Ara'
                             : 'Search Catalog',
                       ),
-                      selected: !_isQuickCalorieMode && !_isEatingOutMode,
+                      selected: !_isQuickCalorieMode &&
+                          !_isEatingOutMode &&
+                          !_isSupplementsMode,
                       onSelected: (_) => setState(() {
                         _isQuickCalorieMode = false;
                         _isEatingOutMode = false;
+                        _isSupplementsMode = false;
                         _errorText = null;
                       }),
                     ),
@@ -259,6 +372,24 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                       onSelected: (_) => setState(() {
                         _isQuickCalorieMode = false;
                         _isEatingOutMode = true;
+                        _isSupplementsMode = false;
+                        _errorText = null;
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('nutrition_supplements_tab'),
+                      avatar: const Icon(
+                        Icons.bolt_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        languageCode == 'tr' ? 'Destekler' : 'Supplements',
+                      ),
+                      selected: _isSupplementsMode && !_isQuickCalorieMode,
+                      onSelected: (_) => setState(() {
+                        _isQuickCalorieMode = false;
+                        _isEatingOutMode = false;
+                        _isSupplementsMode = true;
                         _errorText = null;
                       }),
                     ),
@@ -277,6 +408,7 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                       onSelected: (_) => setState(() {
                         _isQuickCalorieMode = true;
                         _isEatingOutMode = false;
+                        _isSupplementsMode = false;
                         _errorText = null;
                       }),
                     ),
@@ -501,35 +633,61 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                               ),
                             ),
                         ]
-                      : [
-                          for (final entry in <(String?, String, String)>[
-                            (null, 'Tümü', 'All'),
-                            ('breakfast', 'Kahvaltı', 'Breakfast'),
-                            ('main', 'Ana Yemek', 'Main Dishes'),
-                            ('soup', 'Çorba', 'Soups'),
-                            ('grain', 'Pilav & Makarna', 'Grains'),
-                            ('fruit', 'Meyve', 'Fruits'),
-                            ('vegetable', 'Sebze', 'Vegetables'),
-                            ('dessert', 'Tatlı', 'Desserts'),
-                            ('supplement', 'Destekler', 'Supplements'),
-                          ])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: ChoiceChip(
-                                key: ValueKey(
-                                  'food_catalog_filter_${entry.$1 ?? 'all'}',
+                      : _isSupplementsMode
+                          ? [
+                              for (final entry in <(String?, String, String)>[
+                                (null, 'Tümü', 'All'),
+                                ('sup_protein', 'Protein Tozu', 'Protein Powder'),
+                                ('sup_performance', 'Kreatin & Performans', 'Creatine & Performance'),
+                                ('sup_vitamin', 'Vitamin & Mineral', 'Vitamins & Minerals'),
+                                ('sup_bar', 'Bar & İçecek', 'Bars & Shakes'),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ChoiceChip(
+                                    key: ValueKey(
+                                      'supplement_filter_${entry.$1 ?? 'all'}',
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(
+                                      languageCode == 'tr' ? entry.$2 : entry.$3,
+                                    ),
+                                    selected:
+                                        _selectedSupplementSubFilter == entry.$1,
+                                    onSelected: (_) => setState(
+                                      () => _selectedSupplementSubFilter = entry.$1,
+                                    ),
+                                  ),
                                 ),
-                                visualDensity: VisualDensity.compact,
-                                label: Text(
-                                  languageCode == 'tr' ? entry.$2 : entry.$3,
+                            ]
+                          : [
+                              for (final entry in <(String?, String, String)>[
+                                (null, 'Tümü', 'All'),
+                                ('breakfast', 'Kahvaltı', 'Breakfast'),
+                                ('main', 'Ana Yemek', 'Main Dishes'),
+                                ('soup', 'Çorba', 'Soups'),
+                                ('grain', 'Pilav & Makarna', 'Grains'),
+                                ('fruit', 'Meyve', 'Fruits'),
+                                ('vegetable', 'Sebze', 'Vegetables'),
+                                ('dessert', 'Tatlı', 'Desserts'),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ChoiceChip(
+                                    key: ValueKey(
+                                      'food_catalog_filter_${entry.$1 ?? 'all'}',
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(
+                                      languageCode == 'tr' ? entry.$2 : entry.$3,
+                                    ),
+                                    selected: _selectedCatalogFilter == entry.$1,
+                                    onSelected: (_) => setState(
+                                      () => _selectedCatalogFilter = entry.$1,
+                                    ),
+                                  ),
                                 ),
-                                selected: _selectedCatalogFilter == entry.$1,
-                                onSelected: (_) => setState(
-                                  () => _selectedCatalogFilter = entry.$1,
-                                ),
-                              ),
-                            ),
-                        ],
+                            ],
                 ),
               ),
               const SizedBox(height: 10),
@@ -543,15 +701,32 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                       }
                       return f.category == sub;
                     }
+                    if (_isSupplementsMode) {
+                      if (f.category != 'supplement') {
+                        return false;
+                      }
+                      return _matchesSupplementSubFilter(
+                        f,
+                        _selectedSupplementSubFilter,
+                      );
+                    }
                     final filter = _selectedCatalogFilter;
-                    if (filter == null) return true;
+                    if (filter == null) {
+                      return f.category != 'supplement';
+                    }
                     if (filter == 'main') {
                       return f.category == 'main_dish' ||
                           f.category == 'protein' ||
                           f.category == 'legume';
                     }
                     return f.category == filter;
-                  }).toList(growable: false);
+                  }).toList()
+                    ..sort(
+                      (a, b) => _compareTurkishAlphabetical(
+                        a.localizedName(languageCode),
+                        b.localizedName(languageCode),
+                      ),
+                    );
 
                   if (filteredFoods.isEmpty) {
                     return Padding(

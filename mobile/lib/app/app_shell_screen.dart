@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/config/app_config.dart';
 import '../core/localization/app_localizations.dart';
 import '../features/analytics/analytics_screen.dart';
+import '../features/analytics/application/analytics_controller.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/welcome_screen.dart';
 import '../features/companion/application/companion_controller.dart';
@@ -40,9 +41,15 @@ final selectedShellDestinationProvider =
 
 /// Primary application shell with a 5-destination bottom navigation bar,
 /// state preservation via [IndexedStack], and a top-bar AI Assistant entry point.
-class AppShellScreen extends ConsumerWidget {
+class AppShellScreen extends ConsumerStatefulWidget {
   const AppShellScreen({super.key});
 
+  @override
+  ConsumerState<AppShellScreen> createState() => _AppShellScreenState();
+}
+
+class _AppShellScreenState extends ConsumerState<AppShellScreen>
+    with WidgetsBindingObserver {
   static const List<Widget> _destinations = [
     HomeScreen(),
     NutritionScreen(),
@@ -52,7 +59,29 @@ class AppShellScreen extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(nutritionControllerProvider.notifier).syncToTodayIfDayChanged();
+      ref
+          .read(analyticsControllerProvider.notifier)
+          .syncReferenceDateToTodayIfChanged();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isDevMode = ref.watch(caloriDevelopmentModeProvider) && !kReleaseMode;
     final authState = ref.watch(authControllerProvider);
     if (!isDevMode && !authState.isAuthenticated) {
@@ -80,7 +109,7 @@ class AppShellScreen extends ConsumerWidget {
       if (isDevMode) {
         analysisFuture = controller.startAiPhotoAnalysis(
           sourceType: sourceType,
-          targetCategory: MealCategory.lunch,
+          targetCategory: MealCategory.dinner,
         );
       } else {
         analysisFuture = acquisitionFuture.then((acquiredOk) async {
@@ -90,7 +119,7 @@ class AppShellScreen extends ConsumerWidget {
           if (acquired == null) return;
           await controller.startAiPhotoAnalysis(
             sourceType: sourceType,
-            targetCategory: MealCategory.lunch,
+            targetCategory: MealCategory.dinner,
             acquiredImage: acquired,
           );
         });
@@ -178,6 +207,7 @@ class AppShellScreen extends ConsumerWidget {
                             isScrollControlled: true,
                             useSafeArea: true,
                             builder: (_) => const FoodSearchSheet(
+                              initialCategory: MealCategory.dinner,
                               initialQuickCalorieMode: true,
                             ),
                           );
@@ -199,7 +229,9 @@ class AppShellScreen extends ConsumerWidget {
                             context: context,
                             isScrollControlled: true,
                             useSafeArea: true,
-                            builder: (_) => const FoodSearchSheet(),
+                            builder: (_) => const FoodSearchSheet(
+                              initialCategory: MealCategory.dinner,
+                            ),
                           );
                         },
                         icon: const Icon(Icons.search_rounded, size: 18),

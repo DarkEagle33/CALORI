@@ -91,7 +91,11 @@ async def search_food_catalog(
     if category and category.strip():
         stmt = stmt.where(FoodCatalogItem.category == category.strip().lower())
 
-    stmt = stmt.order_by(FoodCatalogItem.name_en).offset(offset).limit(limit)
+    stmt = (
+        stmt.order_by(FoodCatalogItem.name_tr.asc(), FoodCatalogItem.name_en.asc())
+        .offset(offset)
+        .limit(limit)
+    )
     return list((await session.scalars(stmt)).all())
 
 

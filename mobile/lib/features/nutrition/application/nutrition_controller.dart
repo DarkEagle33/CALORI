@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -91,8 +93,34 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
   final AiFoodAnalysisServicePort _aiServicePort;
   final KiboCompanionController _kiboCompanion;
   String? _lastSyncedRealTodayKey;
+  Timer? _midnightTimer;
 
   static final DateTime defaultReferenceDate = DateTime.utc(2026, 4, 6);
+
+  @override
+  void dispose() {
+    _midnightTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Schedules an automatic rollover timer synced to the device's local clock
+  /// at 00:00:01 so the app transitions cleanly to the next calendar day.
+  void scheduleMidnightRollover() {
+    _midnightTimer?.cancel();
+    if (_nutritionRepository is LocalDevelopmentNutritionRepository) {
+      return;
+    }
+    final now = DateTime.now();
+    final nextMidnight = DateTime(now.year, now.month, now.day + 1, 0, 0, 1);
+    final delay = nextMidnight.difference(now);
+    _midnightTimer = Timer(delay, () async {
+      if (!mounted) return;
+      await syncToTodayIfDayChanged();
+      if (mounted) {
+        scheduleMidnightRollover();
+      }
+    });
+  }
 
   static DateTime currentLocalTodayUtc() {
     final now = DateTime.now();
@@ -167,7 +195,7 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
   }
 
   /// Automatically rolls over to the new calendar day in real API mode when midnight passes,
-  /// resetting the daily calorie and macro countdown budgets for the new day.
+  /// auto-closing the prior partial day if needed and resetting daily budgets for the new day.
   Future<void> syncToTodayIfDayChanged() async {
     if (_nutritionRepository is LocalDevelopmentNutritionRepository) {
       return;
@@ -177,10 +205,24 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
     if (_lastSyncedRealTodayKey == todayKey) {
       return;
     }
+    final previousDateKey = state.selectedDateKey;
+    final shouldAutoClosePriorDay =
+        previousDateKey != todayKey &&
+        state.dailySummary.isPartial &&
+        state.dailySummary.totalMealItemsCount > 0;
+    if (shouldAutoClosePriorDay) {
+      try {
+        await _nutritionRepository.updateLoggingStatus(
+          dateKey: previousDateKey,
+          loggingStatus: 'completed',
+        );
+      } catch (_) {}
+    }
     _lastSyncedRealTodayKey = todayKey;
     if (state.selectedDateKey != todayKey) {
       await selectDate(today);
     }
+    scheduleMidnightRollover();
   }
 
   Future<void> refreshCurrentDay() async {
@@ -426,7 +468,7 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
   /// Initiates AI food photo analysis without saving anything to the confirmed meal diary.
   Future<void> startAiPhotoAnalysis({
     required String sourceType,
-    MealCategory targetCategory = MealCategory.lunch,
+    MealCategory targetCategory = MealCategory.dinner,
     AcquiredImage? acquiredImage,
   }) async {
     _kiboCompanion.triggerContextualReaction(
@@ -805,6 +847,7 @@ final nutritionControllerProvider =
   if (isRemote) {
     controller._lastSyncedRealTodayKey =
         NutritionController.formatDateKey(NutritionController.currentLocalTodayUtc());
+    controller.scheduleMidnightRollover();
     Future.microtask(() => controller.refreshCurrentDay());
   }
   return controller;

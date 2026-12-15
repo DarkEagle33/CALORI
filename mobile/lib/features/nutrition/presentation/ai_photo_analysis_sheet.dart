@@ -55,7 +55,7 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
       }
       await nutritionController.startAiPhotoAnalysis(
         sourceType: source == ImageAcquisitionSource.camera ? 'Camera' : 'Gallery',
-        targetCategory: estimate?.targetCategory ?? MealCategory.lunch,
+        targetCategory: estimate?.targetCategory ?? MealCategory.dinner,
         acquiredImage: nextImage,
       );
     }
@@ -77,7 +77,7 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
         sourceType: acquiredImage.source == ImageAcquisitionSource.camera
             ? 'Camera'
             : 'Gallery',
-        targetCategory: estimate?.targetCategory ?? MealCategory.lunch,
+        targetCategory: estimate?.targetCategory ?? MealCategory.dinner,
         acquiredImage: acquiredImage,
       );
     }
@@ -446,7 +446,7 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
                                         ? 'Camera'
                                         : 'Gallery',
                                     targetCategory: estimate?.targetCategory ??
-                                        MealCategory.lunch,
+                                        MealCategory.dinner,
                                     acquiredImage: acquiredImage,
                                   ),
                                   icon: const Icon(
@@ -552,7 +552,7 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
                                   ImageAcquisitionSource.camera
                               ? 'Camera'
                               : 'Gallery',
-                          targetCategory: MealCategory.lunch,
+                          targetCategory: MealCategory.dinner,
                           acquiredImage: acquiredImage,
                         ),
                         icon: const Icon(Icons.auto_awesome_rounded, size: 18),

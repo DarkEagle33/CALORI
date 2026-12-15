@@ -22,10 +22,12 @@ class NutritionScreen extends ConsumerWidget {
 
   Future<void> _openFoodSearchSheet(
     BuildContext context, {
-    MealCategory initialCategory = MealCategory.breakfast,
+    MealCategory initialCategory = MealCategory.dinner,
     bool initialQuickCalorieMode = false,
     bool initialEatingOutMode = false,
     String? initialEatingOutSubFilter,
+    bool initialSupplementsMode = false,
+    String? initialSupplementSubFilter,
   }) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -36,6 +38,8 @@ class NutritionScreen extends ConsumerWidget {
         initialQuickCalorieMode: initialQuickCalorieMode,
         initialEatingOutMode: initialEatingOutMode,
         initialEatingOutSubFilter: initialEatingOutSubFilter,
+        initialSupplementsMode: initialSupplementsMode,
+        initialSupplementSubFilter: initialSupplementSubFilter,
       ),
     );
   }
@@ -78,7 +82,7 @@ class NutritionScreen extends ConsumerWidget {
     if (isDevMode) {
       analysisFuture = controller.startAiPhotoAnalysis(
         sourceType: sourceType,
-        targetCategory: MealCategory.lunch,
+        targetCategory: MealCategory.dinner,
       );
     } else {
       analysisFuture = acquisitionFuture.then((acquiredOk) async {
@@ -92,7 +96,7 @@ class NutritionScreen extends ConsumerWidget {
         }
         await controller.startAiPhotoAnalysis(
           sourceType: sourceType,
-          targetCategory: MealCategory.lunch,
+          targetCategory: MealCategory.dinner,
           acquiredImage: acquired,
         );
       });
@@ -224,6 +228,8 @@ class NutritionScreen extends ConsumerWidget {
           tokens: tokens,
           colorScheme: colorScheme,
           theme: theme,
+          isDevMode: isDevMode,
+          languageCode: languageCode,
         ),
         const SizedBox(height: 12),
 
@@ -604,7 +610,7 @@ class NutritionScreen extends ConsumerWidget {
             tooltip: languageCode == 'tr' ? 'Tümünü Gör' : 'View All',
             onPressed: () => _openFoodSearchSheet(
               context,
-              initialCategory: MealCategory.lunch,
+              initialCategory: MealCategory.dinner,
               initialEatingOutMode: true,
             ),
             icon: Icon(
@@ -631,9 +637,58 @@ class NutritionScreen extends ConsumerWidget {
                   label: Text(languageCode == 'tr' ? sub.$2 : sub.$3),
                   onPressed: () => _openFoodSearchSheet(
                     context,
-                    initialCategory: MealCategory.lunch,
+                    initialCategory: MealCategory.dinner,
                     initialEatingOutMode: true,
                     initialEatingOutSubFilter: sub.$1,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 6. Destekler / Supplementler (Dedicated Top-Level Section)
+        PremiumSectionCard(
+          key: const ValueKey('nutrition_supplements_section_card'),
+          leadingIcon: Icons.bolt_rounded,
+          title: languageCode == 'tr'
+              ? 'Destekler & Supplementler'
+              : 'Supplements',
+          subtitle: languageCode == 'tr'
+              ? 'Protein tozu, kreatin, vitamin ve sporcu desteklerini buradan hızla ekle'
+              : 'Quickly log protein powder, creatine, vitamins, and sports supplements',
+          trailing: IconButton(
+            key: const ValueKey('open_supplements_all_button'),
+            tooltip: languageCode == 'tr' ? 'Tümünü Gör' : 'View All',
+            onPressed: () => _openFoodSearchSheet(
+              context,
+              initialCategory: MealCategory.dinner,
+              initialSupplementsMode: true,
+            ),
+            icon: Icon(
+              Icons.add_circle_outline_rounded,
+              color: colorScheme.primary,
+            ),
+          ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final sub in <(String, String, String, IconData)>[
+                ('sup_protein', 'Protein Tozu', 'Protein Powder', Icons.fitness_center_rounded),
+                ('sup_performance', 'Kreatin & Performans', 'Creatine & Performance', Icons.flash_on_rounded),
+                ('sup_vitamin', 'Vitamin & Mineral', 'Vitamins & Minerals', Icons.medication_outlined),
+                ('sup_bar', 'Bar & İçecek', 'Bars & Shakes', Icons.local_drink_outlined),
+              ])
+                ActionChip(
+                  key: ValueKey('nutrition_sup_chip_${sub.$1}'),
+                  avatar: Icon(sub.$4, size: 16, color: colorScheme.primary),
+                  label: Text(languageCode == 'tr' ? sub.$2 : sub.$3),
+                  onPressed: () => _openFoodSearchSheet(
+                    context,
+                    initialCategory: MealCategory.dinner,
+                    initialSupplementsMode: true,
+                    initialSupplementSubFilter: sub.$1,
                   ),
                 ),
             ],
@@ -752,6 +807,8 @@ class _NutritionLoggingStatusCard extends StatelessWidget {
     required this.tokens,
     required this.colorScheme,
     required this.theme,
+    required this.isDevMode,
+    required this.languageCode,
   });
 
   final DailyNutritionSummary summary;
@@ -760,6 +817,8 @@ class _NutritionLoggingStatusCard extends StatelessWidget {
   final CaloriThemeTokens? tokens;
   final ColorScheme colorScheme;
   final ThemeData theme;
+  final bool isDevMode;
+  final String languageCode;
 
   Color _statusColor() {
     switch (summary.loggingStatus) {
@@ -874,70 +933,94 @@ class _NutritionLoggingStatusCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (summary.isPartial)
-                FilledButton.icon(
-                  key: const ValueKey('nutrition_complete_day_button'),
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: () async {
-                    final ok = await controller.completeDay();
-                    if (!ok && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(l10n.nutritionEmptyDayCannotCompleteError),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.check_rounded, size: 16),
-                  label: Text(l10n.nutritionCompleteDayAction),
+          if (!isDevMode)
+            Row(
+              key: const ValueKey('nutrition_auto_midnight_rollover_note'),
+              children: [
+                Icon(
+                  Icons.schedule_rounded,
+                  size: 16,
+                  color: colorScheme.primary,
                 ),
-              if (summary.isCompleted)
-                OutlinedButton.icon(
-                  key: const ValueKey('nutrition_reopen_day_button'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    languageCode == 'tr'
+                        ? 'Gün sonu otomatiktir; saat 00:00\'da telefon takvimiyle yeni güne geçilir.'
+                        : 'Day rollover is automatic; the next day starts at 00:00 synced with your phone clock.',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  onPressed: () => controller.reopenDay(),
-                  icon: const Icon(Icons.lock_open_rounded, size: 16),
-                  label: Text(l10n.nutritionReopenDayAction),
                 ),
-              if (summary.isNoRecords)
-                OutlinedButton.icon(
-                  key: const ValueKey('nutrition_confirm_zero_button'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+              ],
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (summary.isPartial)
+                  FilledButton.icon(
+                    key: const ValueKey('nutrition_complete_day_button'),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () async {
+                      final ok = await controller.completeDay();
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(l10n.nutritionEmptyDayCannotCompleteError),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.check_rounded, size: 16),
+                    label: Text(l10n.nutritionCompleteDayAction),
                   ),
-                  onPressed: () async {
-                    final ok = await controller.confirmZeroIntake();
-                    if (!ok && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(l10n.nutritionMealsExistCannotConfirmZeroError),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.nightlight_round, size: 16),
-                  label: Text(l10n.nutritionConfirmZeroAction),
-                ),
-              if (summary.isConfirmedZero)
-                OutlinedButton.icon(
-                  key: const ValueKey('nutrition_revoke_zero_button'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                if (summary.isCompleted)
+                  OutlinedButton.icon(
+                    key: const ValueKey('nutrition_reopen_day_button'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => controller.reopenDay(),
+                    icon: const Icon(Icons.lock_open_rounded, size: 16),
+                    label: Text(l10n.nutritionReopenDayAction),
                   ),
-                  onPressed: () => controller.clearFasting(),
-                  icon: const Icon(Icons.clear_rounded, size: 16),
-                  label: Text(l10n.nutritionRevokeZeroAction),
-                ),
-            ],
-          ),
+                if (summary.isNoRecords)
+                  OutlinedButton.icon(
+                    key: const ValueKey('nutrition_confirm_zero_button'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () async {
+                      final ok = await controller.confirmZeroIntake();
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(l10n.nutritionMealsExistCannotConfirmZeroError),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.nightlight_round, size: 16),
+                    label: Text(l10n.nutritionConfirmZeroAction),
+                  ),
+                if (summary.isConfirmedZero)
+                  OutlinedButton.icon(
+                    key: const ValueKey('nutrition_revoke_zero_button'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => controller.clearFasting(),
+                    icon: const Icon(Icons.clear_rounded, size: 16),
+                    label: Text(l10n.nutritionRevokeZeroAction),
+                  ),
+              ],
+            ),
         ],
       ),
     );

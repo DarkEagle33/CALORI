@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -130,6 +132,7 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
          ),
        ) {
     if (analyticsRepository is! LocalDevelopmentAnalyticsRepository) {
+      _scheduleMidnightRollover();
       Future.microtask(() => refreshAnalytics());
     }
   }
@@ -140,6 +143,45 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
   final UserOnboardingRepository _onboardingRepository;
   final KiboCompanionController _kiboCompanion;
   String? lastWeightError;
+  Timer? _midnightTimer;
+
+  @override
+  void dispose() {
+    _midnightTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleMidnightRollover() {
+    _midnightTimer?.cancel();
+    if (_analyticsRepository is LocalDevelopmentAnalyticsRepository) {
+      return;
+    }
+    final now = DateTime.now();
+    final nextMidnight = DateTime(now.year, now.month, now.day + 1, 0, 0, 2);
+    final delay = nextMidnight.difference(now);
+    _midnightTimer = Timer(delay, () async {
+      if (!mounted) return;
+      await syncReferenceDateToTodayIfChanged();
+      if (mounted) {
+        _scheduleMidnightRollover();
+      }
+    });
+  }
+
+  /// Syncs analytics reference date to the device's local calendar date after midnight.
+  Future<void> syncReferenceDateToTodayIfChanged() async {
+    if (_analyticsRepository is LocalDevelopmentAnalyticsRepository) {
+      return;
+    }
+    final today = currentLocalTodayUtc();
+    if (NutritionController.formatDateKey(state.referenceDate) ==
+        NutritionController.formatDateKey(today)) {
+      return;
+    }
+    state = state.copyWith(referenceDate: today);
+    await refreshAnalytics();
+    _scheduleMidnightRollover();
+  }
 
   static DateTime currentLocalTodayUtc() {
     final now = DateTime.now();
