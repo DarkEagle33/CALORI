@@ -44,6 +44,7 @@ class RemoteAiFoodAnalysisService implements AiFoodAnalysisServicePort {
       fileField: 'image',
       fileBytes: bytes,
       filename: 'meal.jpg',
+      contentType: 'image/jpeg',
       fields: {'meal_type': _mealTypeKey(targetCategory)},
       timeout: const Duration(seconds: 35),
     );

@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+
+import '../../onboarding/domain/onboarding_models.dart';
 import 'nutrition_models.dart';
 
 /// Pure deterministic nutrition calculation logic separated from UI presentation.
@@ -97,5 +100,218 @@ abstract final class NutritionCalculator {
       return null;
     }
     return roundMetric(optionalCalorieTargetKcal - consumedCaloriesKcal);
+  }
+}
+
+/// Computed daily calorie and macronutrient target budget derived from the user's
+/// profile, body measurements, activity profile, and selected fitness goal.
+@immutable
+class DailyNutritionTargets {
+  const DailyNutritionTargets({
+    required this.caloriesKcal,
+    required this.proteinGrams,
+    required this.carbsGrams,
+    required this.fatGrams,
+  });
+
+  final double caloriesKcal;
+  final double proteinGrams;
+  final double carbsGrams;
+  final double fatGrams;
+}
+
+/// Deterministic daily calorie & macro target calculator based on onboarding profile.
+abstract final class DailyNutritionTargetCalculator {
+  static DailyNutritionTargets? calculateFromProfile({
+    required OnboardingRecord? record,
+    double? latestWeightKg,
+    double? overrideCalorieTargetKcal,
+    double? overrideProteinTargetGrams,
+  }) {
+    final hasOverrideCal =
+        overrideCalorieTargetKcal != null && overrideCalorieTargetKcal > 0;
+    if (record == null && !hasOverrideCal) {
+      return null;
+    }
+
+    final weightKg = latestWeightKg ??
+        record?.bodyMeasurements.currentWeightKg ??
+        70.0;
+    final goal = record?.fitnessGoalPreferences.primaryGoal ??
+        FitnessGoalType.maintainWeight;
+    final pace =
+        record?.fitnessGoalPreferences.preferredPace ?? GoalPace.steady;
+    final strategy =
+        record?.fitnessGoalPreferences.effectiveWeightLossStrategy ??
+            WeightLossStrategy.standard;
+
+    final double targetCalories;
+    if (hasOverrideCal) {
+      targetCalories = overrideCalorieTargetKcal.roundToDouble();
+    } else {
+      final profile = record!.userProfile;
+      final heightCm = profile.heightCm;
+      final now = DateTime.now();
+      int age = now.year - profile.birthYear;
+      if (profile.dateOfBirth != null) {
+        final dob = profile.dateOfBirth!;
+        age = now.year - dob.year;
+        if (now.month < dob.month ||
+            (now.month == dob.month && now.day < dob.day)) {
+          age -= 1;
+        }
+      }
+      age = age.clamp(18, 100);
+
+      // 1. Resting energy (BMR): Katch-McArdle if lean-mass with body fat %, else Mifflin-St Jeor
+      final double bmr;
+      final bodyFat = record.bodyMeasurements.bodyFatPercentage;
+      if (profile.energyEstimationMethod ==
+              EnergyEstimationMethod.leanMassBased &&
+          bodyFat != null &&
+          bodyFat > 3 &&
+          bodyFat < 60) {
+        final leanBodyMassKg = weightKg * (1.0 - (bodyFat / 100.0));
+        bmr = 370.0 + (21.6 * leanBodyMassKg);
+      } else {
+        final sexOffset = switch (profile.biologicalSex) {
+          BiologicalSex.male => 5.0,
+          BiologicalSex.female => -161.0,
+          null => -78.0,
+        };
+        bmr = (10.0 * weightKg) + (6.25 * heightCm) - (5.0 * age) + sexOffset;
+      }
+
+      // 2. Activity multiplier
+      final activityMultiplier = _resolveActivityMultiplier(record);
+      final tdee = bmr * activityMultiplier;
+
+      // 3. Goal & strategy adjustment
+      final double adjustment = switch (goal) {
+        FitnessGoalType.loseWeight =>
+          strategy == WeightLossStrategy.musclePreservation
+              ? switch (pace) {
+                  GoalPace.gradual => -250.0,
+                  GoalPace.steady => -350.0,
+                  GoalPace.focused => -450.0,
+                }
+              : switch (pace) {
+                  GoalPace.gradual => -300.0,
+                  GoalPace.steady => -500.0,
+                  GoalPace.focused => -650.0,
+                },
+        FitnessGoalType.gainWeight => switch (pace) {
+            GoalPace.gradual => 250.0,
+            GoalPace.steady => 350.0,
+            GoalPace.focused => 500.0,
+          },
+        FitnessGoalType.buildMuscle => switch (pace) {
+            GoalPace.gradual => 200.0,
+            GoalPace.steady => 300.0,
+            GoalPace.focused => 400.0,
+          },
+        FitnessGoalType.maintainWeight ||
+        FitnessGoalType.improveGeneralFitness =>
+          0.0,
+      };
+
+      final minFloor = profile.biologicalSex == BiologicalSex.female
+          ? 1200.0
+          : (profile.biologicalSex == BiologicalSex.male ? 1500.0 : 1350.0);
+      targetCalories = ((tdee + adjustment) < minFloor
+              ? minFloor
+              : (tdee + adjustment))
+          .roundToDouble();
+    }
+
+    // 4. Protein target (g)
+    double proteinGrams;
+    if (overrideProteinTargetGrams != null && overrideProteinTargetGrams > 0) {
+      proteinGrams = overrideProteinTargetGrams.roundToDouble();
+    } else {
+      final proteinPerKg = switch (goal) {
+        FitnessGoalType.loseWeight =>
+          strategy == WeightLossStrategy.musclePreservation ? 2.2 : 1.8,
+        FitnessGoalType.buildMuscle => 2.0,
+        FitnessGoalType.gainWeight ||
+        FitnessGoalType.maintainWeight ||
+        FitnessGoalType.improveGeneralFitness =>
+          1.6,
+      };
+      final maxProteinFromCalories = (targetCalories * 0.40) / 4.0;
+      proteinGrams =
+          (weightKg * proteinPerKg).clamp(50.0, maxProteinFromCalories).roundToDouble();
+    }
+
+    // 5. Fat target (g) — 25% of calories (30% for maintenance/fitness), min 0.7 g/kg
+    final fatShare = (goal == FitnessGoalType.maintainWeight ||
+            goal == FitnessGoalType.improveGeneralFitness)
+        ? 0.28
+        : 0.25;
+    final fatFromShare = (targetCalories * fatShare) / 9.0;
+    final minFat = weightKg * 0.7;
+    final maxFat = ((targetCalories - (proteinGrams * 4.0)) * 0.65) / 9.0;
+    final fatGrams = (fatFromShare < minFat ? minFat : fatFromShare)
+        .clamp(30.0, maxFat > 30.0 ? maxFat : 30.0)
+        .roundToDouble();
+
+    // 6. Carbs target (g) — remaining calories
+    final remainingForCarbs =
+        targetCalories - (proteinGrams * 4.0) - (fatGrams * 9.0);
+    final carbsGrams =
+        (remainingForCarbs > 0 ? remainingForCarbs / 4.0 : 0.0).roundToDouble();
+
+    return DailyNutritionTargets(
+      caloriesKcal: targetCalories,
+      proteinGrams: proteinGrams,
+      carbsGrams: carbsGrams,
+      fatGrams: fatGrams,
+    );
+  }
+
+  static double _resolveActivityMultiplier(OnboardingRecord record) {
+    if (record.activityLevel != null) {
+      return switch (record.activityLevel!) {
+        ActivityLevel.sedentary => 1.2,
+        ActivityLevel.lightlyActive => 1.375,
+        ActivityLevel.moderatelyActive => 1.55,
+        ActivityLevel.veryActive => 1.725,
+        ActivityLevel.extremelyActive => 1.9,
+      };
+    }
+
+    final profile = record.activityProfile;
+    final base = switch (profile.lifestyleActivityLevel) {
+      LifestyleActivityLevel.mostlySitting => 1.2,
+      LifestyleActivityLevel.lightlyActive => 1.35,
+      LifestyleActivityLevel.mostlyStanding => 1.5,
+      LifestyleActivityLevel.physicallyDemanding => 1.7,
+    };
+
+    var weeklyExerciseMinutes = 0;
+    if (profile.resistanceDaysPerWeek > 0 &&
+        profile.resistanceMinutesPerSession != null) {
+      weeklyExerciseMinutes +=
+          profile.resistanceDaysPerWeek * profile.resistanceMinutesPerSession!;
+    }
+    if (profile.cardioSessionsPerWeek > 0 &&
+        profile.cardioMinutesPerSession != null) {
+      weeklyExerciseMinutes +=
+          profile.cardioSessionsPerWeek * profile.cardioMinutesPerSession!;
+    }
+    if (profile.walkingDaysPerWeek > 0 &&
+        profile.walkingMinutesPerWalkingDay != null) {
+      weeklyExerciseMinutes +=
+          (profile.walkingDaysPerWeek *
+                  profile.walkingMinutesPerWalkingDay! *
+                  0.5)
+              .round();
+    }
+    for (final sport in profile.otherSports) {
+      weeklyExerciseMinutes += sport.sessionsPerWeek * sport.minutesPerSession;
+    }
+
+    final exerciseBonus = ((weeklyExerciseMinutes / 60.0) * 0.045).clamp(0.0, 0.45);
+    return (base + exerciseBonus).clamp(1.2, 1.95);
   }
 }

@@ -869,18 +869,23 @@ class AIDetectedFoodItemDto {
       resolvedCatalogId = candidateFoodCatalogItem!.id;
     } else if (candidateFoodCatalogItemId != null &&
         candidateFoodCatalogItemId!.isNotEmpty) {
-      food = Food(
-        id: candidateFoodCatalogItemId!,
-        nameEn: foodNameEn,
-        nameTr: foodNameTr,
-        nutritionPer100g: MacronutrientValues.zero,
-        defaultServing: FoodServing(
-          labelEn: '${(estimatedGrams ?? 100.0).round()}g',
-          labelTr: '${(estimatedGrams ?? 100.0).round()}g',
-          grams: estimatedGrams ?? 100.0,
-        ),
-        isDevelopmentMockData: false,
+      final matchedCandidate = matchCandidates.cast<CatalogMatchCandidateDto?>().firstWhere(
+        (c) => c != null && c.foodCatalogItemId == candidateFoodCatalogItemId,
+        orElse: () => null,
       );
+      food = matchedCandidate?.toFood() ??
+          Food(
+            id: candidateFoodCatalogItemId!,
+            nameEn: foodNameEn,
+            nameTr: foodNameTr,
+            nutritionPer100g: MacronutrientValues.zero,
+            defaultServing: FoodServing(
+              labelEn: '${(estimatedGrams ?? 100.0).round()}g',
+              labelTr: '${(estimatedGrams ?? 100.0).round()}g',
+              grams: estimatedGrams ?? 100.0,
+            ),
+            isDevelopmentMockData: false,
+          );
       status = 'exact';
       resolvedCatalogId = candidateFoodCatalogItemId;
     } else {

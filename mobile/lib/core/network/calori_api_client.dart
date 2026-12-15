@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../config/app_environment_config.dart';
 import 'api_exceptions.dart';
@@ -146,6 +147,7 @@ class CaloriApiClient {
     required String fileField,
     required List<int> fileBytes,
     required String filename,
+    String? contentType,
     Map<String, String>? fields,
     Map<String, dynamic>? queryParameters,
     Map<String, String>? headers,
@@ -196,6 +198,7 @@ class CaloriApiClient {
         fileField,
         fileBytes,
         filename: filename,
+        contentType: contentType != null ? MediaType.parse(contentType) : null,
       ),
     );
 

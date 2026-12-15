@@ -996,6 +996,30 @@ def build_detected_food_item_response(
     catalog_resp = None
     if "candidate_food_catalog_item" in item.__dict__ and item.__dict__["candidate_food_catalog_item"] is not None:
         catalog_resp = FoodCatalogItemResponse.model_validate(item.__dict__["candidate_food_catalog_item"])
+    elif item.candidate_food_catalog_item_id is not None and candidates:
+        matched_candidate = next(
+            (c for c in candidates if c.food_catalog_item_id == item.candidate_food_catalog_item_id),
+            None,
+        )
+        if matched_candidate is not None:
+            catalog_resp = FoodCatalogItemResponse(
+                id=matched_candidate.food_catalog_item_id,
+                code=None,
+                name_en=matched_candidate.name_en,
+                name_tr=matched_candidate.name_tr,
+                category=matched_candidate.category,
+                default_portion_grams=matched_candidate.default_portion_grams,
+                calories_per_100g=matched_candidate.calories_per_100g,
+                protein_per_100g=matched_candidate.protein_per_100g,
+                carbs_per_100g=matched_candidate.carbs_per_100g,
+                fat_per_100g=matched_candidate.fat_per_100g,
+                fiber_per_100g=matched_candidate.fiber_per_100g,
+                is_verified=matched_candidate.is_verified,
+                is_mock_catalog_item=False,
+                created_by_user_id=None,
+                created_at=item.created_at,
+                updated_at=item.updated_at,
+            )
 
     candidate_resps = []
     if candidates:

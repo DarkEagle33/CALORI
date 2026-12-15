@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_exceptions.dart';
 import '../../../core/network/network_providers.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../companion/application/companion_controller.dart';
@@ -23,6 +24,8 @@ class NutritionDashboardState {
     required this.searchResults,
     required this.isAnalyzingPhoto,
     this.activeAiEstimate,
+    this.aiAnalysisError,
+    this.aiAnalysisRequiresConsent = false,
   });
 
   final DateTime selectedDate;
@@ -31,6 +34,8 @@ class NutritionDashboardState {
   final List<Food> searchResults;
   final bool isAnalyzingPhoto;
   final AiFoodAnalysisEstimate? activeAiEstimate;
+  final String? aiAnalysisError;
+  final bool aiAnalysisRequiresConsent;
 
   String get selectedDateKey => NutritionController.formatDateKey(selectedDate);
 
@@ -42,6 +47,9 @@ class NutritionDashboardState {
     bool? isAnalyzingPhoto,
     AiFoodAnalysisEstimate? activeAiEstimate,
     bool clearAiEstimate = false,
+    String? aiAnalysisError,
+    bool clearAiAnalysisError = false,
+    bool? aiAnalysisRequiresConsent,
   }) {
     return NutritionDashboardState(
       selectedDate: selectedDate ?? this.selectedDate,
@@ -52,6 +60,12 @@ class NutritionDashboardState {
       activeAiEstimate: clearAiEstimate
           ? null
           : (activeAiEstimate ?? this.activeAiEstimate),
+      aiAnalysisError: clearAiAnalysisError
+          ? null
+          : (aiAnalysisError ?? this.aiAnalysisError),
+      aiAnalysisRequiresConsent: clearAiAnalysisError
+          ? false
+          : (aiAnalysisRequiresConsent ?? this.aiAnalysisRequiresConsent),
     );
   }
 }
@@ -76,8 +90,14 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
   final NutritionRepository _nutritionRepository;
   final AiFoodAnalysisServicePort _aiServicePort;
   final KiboCompanionController _kiboCompanion;
+  String? _lastSyncedRealTodayKey;
 
   static final DateTime defaultReferenceDate = DateTime.utc(2026, 4, 6);
+
+  static DateTime currentLocalTodayUtc() {
+    final now = DateTime.now();
+    return DateTime.utc(now.year, now.month, now.day);
+  }
 
   static String formatDateKey(DateTime date) {
     final year = date.year.toString().padLeft(4, '0');
@@ -138,7 +158,29 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
   }
 
   Future<void> selectReferenceToday() {
-    return selectDate(defaultReferenceDate);
+    if (_nutritionRepository is LocalDevelopmentNutritionRepository) {
+      return selectDate(defaultReferenceDate);
+    }
+    final today = currentLocalTodayUtc();
+    _lastSyncedRealTodayKey = formatDateKey(today);
+    return selectDate(today);
+  }
+
+  /// Automatically rolls over to the new calendar day in real API mode when midnight passes,
+  /// resetting the daily calorie and macro countdown budgets for the new day.
+  Future<void> syncToTodayIfDayChanged() async {
+    if (_nutritionRepository is LocalDevelopmentNutritionRepository) {
+      return;
+    }
+    final today = currentLocalTodayUtc();
+    final todayKey = formatDateKey(today);
+    if (_lastSyncedRealTodayKey == todayKey) {
+      return;
+    }
+    _lastSyncedRealTodayKey = todayKey;
+    if (state.selectedDateKey != todayKey) {
+      await selectDate(today);
+    }
   }
 
   Future<void> refreshCurrentDay() async {
@@ -351,21 +393,56 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
     state = state.copyWith(
       isAnalyzingPhoto: true,
       clearAiEstimate: true,
+      clearAiAnalysisError: true,
     );
 
-    final estimate = await _aiServicePort.analyzeMealPhoto(
-      sourceType: sourceType,
-      targetCategory: targetCategory,
-      acquiredImage: acquiredImage,
-    );
+    try {
+      final estimate = await _aiServicePort.analyzeMealPhoto(
+        sourceType: sourceType,
+        targetCategory: targetCategory,
+        acquiredImage: acquiredImage,
+      );
 
-    state = state.copyWith(
-      isAnalyzingPhoto: false,
-      activeAiEstimate: estimate.copyWith(acquiredImage: acquiredImage),
-    );
-    _kiboCompanion.triggerContextualReaction(
-      KiboContextualReaction.photoAnalysisCompleted,
-    );
+      if (!mounted) {
+        return;
+      }
+
+      state = state.copyWith(
+        isAnalyzingPhoto: false,
+        activeAiEstimate: estimate.copyWith(acquiredImage: acquiredImage),
+        clearAiAnalysisError: true,
+      );
+      _kiboCompanion.triggerContextualReaction(
+        KiboContextualReaction.photoAnalysisCompleted,
+      );
+    } on CaloriForbiddenException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      state = state.copyWith(
+        isAnalyzingPhoto: false,
+        aiAnalysisError: e.message,
+        aiAnalysisRequiresConsent: true,
+      );
+    } on CaloriApiException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      state = state.copyWith(
+        isAnalyzingPhoto: false,
+        aiAnalysisError: e.message,
+        aiAnalysisRequiresConsent: false,
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      state = state.copyWith(
+        isAnalyzingPhoto: false,
+        aiAnalysisError: e.toString(),
+        aiAnalysisRequiresConsent: false,
+      );
+    }
   }
 
   Future<void> updateAiDraftPortion({
@@ -568,6 +645,7 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
     state = state.copyWith(
       isAnalyzingPhoto: false,
       clearAiEstimate: true,
+      clearAiAnalysisError: true,
     );
   }
 
@@ -675,12 +753,16 @@ final nutritionControllerProvider =
   }
   final repository = ref.watch(nutritionRepositoryProvider);
   final aiService = ref.watch(aiFoodAnalysisServiceProvider);
+  final isRemote = target == RepositoryTargetType.remoteApi;
   final controller = NutritionController(
     repository: repository,
     aiAnalysisService: aiService,
     companionController: companionController,
+    initialDate: isRemote ? NutritionController.currentLocalTodayUtc() : null,
   );
-  if (target == RepositoryTargetType.remoteApi) {
+  if (isRemote) {
+    controller._lastSyncedRealTodayKey =
+        NutritionController.formatDateKey(NutritionController.currentLocalTodayUtc());
     Future.microtask(() => controller.refreshCurrentDay());
   }
   return controller;

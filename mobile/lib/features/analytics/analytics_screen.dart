@@ -208,7 +208,35 @@ class AnalyticsScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (!weightTrend.hasSufficientDataForTrend)
+                if (weightTrend.points.isNotEmpty) ...[
+                  SizedBox(
+                    key: const ValueKey('analytics_weight_line_chart'),
+                    height: 160,
+                    child: _WeightTrendChart(
+                      points: weightTrend.points,
+                      rawColor: colorScheme.primary,
+                      smoothedColor: colorScheme.tertiary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      if (weightTrend.hasSufficientDataForTrend) ...[
+                        _LegendDot(
+                          color: colorScheme.tertiary,
+                          label: l10n.analyticsWeightSmoothedLabel,
+                        ),
+                        const SizedBox(width: 14),
+                      ],
+                      _LegendDot(
+                        color: colorScheme.primary,
+                        label: l10n.analyticsWeightRawLabel,
+                      ),
+                    ],
+                  ),
+                ],
+                if (!weightTrend.hasSufficientDataForTrend) ...[
+                  const SizedBox(height: 8),
                   Container(
                     key: const ValueKey('analytics_weight_insufficient_banner'),
                     width: double.infinity,
@@ -224,30 +252,6 @@ class AnalyticsScreen extends ConsumerWidget {
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),
-                  )
-                else ...[
-                  SizedBox(
-                    key: const ValueKey('analytics_weight_line_chart'),
-                    height: 140,
-                    child: _WeightTrendChart(
-                      points: weightTrend.points,
-                      rawColor: colorScheme.outline,
-                      smoothedColor: colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      _LegendDot(
-                        color: colorScheme.primary,
-                        label: l10n.analyticsWeightSmoothedLabel,
-                      ),
-                      const SizedBox(width: 14),
-                      _LegendDot(
-                        color: colorScheme.outline,
-                        label: l10n.analyticsWeightRawLabel,
-                      ),
-                    ],
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -758,29 +762,76 @@ class _WeightTrendChart extends StatelessWidget {
     final rawSpots = <FlSpot>[];
     final smoothedSpots = <FlSpot>[];
 
+    double minWeight = double.infinity;
+    double maxWeight = double.negativeInfinity;
+
     for (var i = 0; i < points.length; i++) {
-      rawSpots.add(FlSpot(i.toDouble(), points[i].rawWeightKg));
+      final w = points[i].rawWeightKg;
+      if (w < minWeight) minWeight = w;
+      if (w > maxWeight) maxWeight = w;
+      rawSpots.add(FlSpot(i.toDouble(), w));
       if (points[i].smoothedWeightKg != null) {
         smoothedSpots.add(FlSpot(i.toDouble(), points[i].smoothedWeightKg!));
       }
     }
 
+    final minY = (minWeight - 1.5).floorToDouble();
+    final maxY = (maxWeight + 1.5).ceilToDouble();
+
     return LineChart(
       LineChartData(
+        minY: minY < 0 ? 0 : minY,
+        maxY: maxY <= minY ? minY + 3 : maxY,
         gridData: const FlGridData(show: true, drawVerticalLine: false),
-        titlesData: const FlTitlesData(
-          topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        titlesData: FlTitlesData(
+          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 40,
+              getTitlesWidget: (value, _) => Text(
+                value.toStringAsFixed(0),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ),
+          ),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              interval: points.length > 5 ? (points.length / 4).ceilToDouble() : 1,
+              getTitlesWidget: (value, _) {
+                final idx = value.round();
+                if (idx < 0 || idx >= points.length) {
+                  return const SizedBox.shrink();
+                }
+                final parts = points[idx].dateKey.split('-');
+                final label = parts.length == 3
+                    ? '${parts[2]}/${parts[1]}'
+                    : points[idx].dateKey;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                );
+              },
+            ),
+          ),
         ),
         borderData: FlBorderData(show: false),
         lineBarsData: [
           LineChartBarData(
             spots: rawSpots,
             isCurved: false,
-            color: rawColor.withValues(alpha: 0.55),
-            barWidth: 2,
+            color: rawColor,
+            barWidth: 2.5,
             dotData: const FlDotData(show: true),
+            belowBarData: BarAreaData(
+              show: true,
+              color: rawColor.withValues(alpha: 0.12),
+            ),
           ),
           if (smoothedSpots.isNotEmpty)
             LineChartBarData(

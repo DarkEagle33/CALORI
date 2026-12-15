@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/theme/calori_theme_palette.dart';
+import '../../profile/application/profile_settings_controller.dart';
 import '../application/image_acquisition_controller.dart';
 import '../application/nutrition_controller.dart';
 import '../domain/image_acquisition_models.dart';
@@ -36,6 +39,48 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
     final imageState = ref.watch(imageAcquisitionControllerProvider);
     final imageController = ref.read(imageAcquisitionControllerProvider.notifier);
     final acquiredImage = imageState.acquiredImage ?? estimate?.acquiredImage;
+    final isDevMode = ref.watch(caloriDevelopmentModeProvider) && !kReleaseMode;
+    final showMockDisclaimer =
+        isDevMode || (estimate?.isDevelopmentMockEstimate ?? false);
+
+    Future<void> acquireAndAnalyze(ImageAcquisitionSource source) async {
+      final acquiredOk = await imageController.acquireImage(source);
+      if (!acquiredOk) {
+        return;
+      }
+      final nextImage =
+          ref.read(imageAcquisitionControllerProvider).acquiredImage;
+      if (nextImage == null) {
+        return;
+      }
+      await nutritionController.startAiPhotoAnalysis(
+        sourceType: source == ImageAcquisitionSource.camera ? 'Camera' : 'Gallery',
+        targetCategory: estimate?.targetCategory ?? MealCategory.lunch,
+        acquiredImage: nextImage,
+      );
+    }
+
+    Future<void> grantConsentAndRetry() async {
+      if (acquiredImage == null) {
+        return;
+      }
+      final settingsState = ref.read(profileSettingsControllerProvider);
+      final nextAi = settingsState.aiProviderSettings.copyWith(
+        aiVisionConsentGranted: true,
+        aiVisionConsentAt: DateTime.now().toUtc(),
+        clearConsentTimestamp: false,
+      );
+      await ref
+          .read(profileSettingsControllerProvider.notifier)
+          .updateAiProviderSettings(nextAi);
+      await nutritionController.startAiPhotoAnalysis(
+        sourceType: acquiredImage.source == ImageAcquisitionSource.camera
+            ? 'Camera'
+            : 'Gallery',
+        targetCategory: estimate?.targetCategory ?? MealCategory.lunch,
+        acquiredImage: acquiredImage,
+      );
+    }
 
     return SafeArea(
       child: Padding(
@@ -54,7 +99,11 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      l10n.nutritionAiSheetTitle,
+                      showMockDisclaimer
+                          ? l10n.nutritionAiSheetTitle
+                          : (languageCode == 'tr'
+                              ? 'AI Fotoğrafla Öğün Analizi'
+                              : 'AI Meal Photo Analysis'),
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -73,38 +122,40 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
 
-              // Development Mock Estimate Disclaimer
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: tokens?.mutedSurface ??
-                      colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: tokens?.borderOutline ?? colorScheme.outlineVariant,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.science_outlined,
-                      size: 16,
-                      color: colorScheme.primary,
+              // Development Mock Estimate Disclaimer (only in dev/mock mode)
+              if (showMockDisclaimer) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: tokens?.mutedSurface ??
+                        colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: tokens?.borderOutline ?? colorScheme.outlineVariant,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        l10n.nutritionAiMockDisclaimer,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.science_outlined,
+                        size: 16,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          l10n.nutritionAiMockDisclaimer,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 12),
+              ],
 
               // Image Preview: Either real sanitized image or simulated placeholder
               if (acquiredImage != null) ...[
@@ -178,16 +229,30 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
                     Expanded(
                       child: OutlinedButton.icon(
                         key: const ValueKey('ai_retake_camera_button'),
-                        onPressed: () => imageController.acquireImage(ImageAcquisitionSource.camera),
+                        onPressed: () =>
+                            acquireAndAnalyze(ImageAcquisitionSource.camera),
                         icon: const Icon(Icons.photo_camera_outlined, size: 16),
                         label: Text(l10n.nutritionAiRetakeAction),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('ai_replace_gallery_button'),
+                        onPressed: () =>
+                            acquireAndAnalyze(ImageAcquisitionSource.gallery),
+                        icon: const Icon(Icons.photo_library_outlined, size: 16),
+                        label: Text(languageCode == 'tr' ? 'Galeri' : 'Gallery'),
                       ),
                     ),
                     const SizedBox(width: 8),
                     IconButton.outlined(
                       key: const ValueKey('ai_clear_image_button'),
                       tooltip: l10n.nutritionAiClearImageAction,
-                      onPressed: imageController.clearImage,
+                      onPressed: () {
+                        imageController.clearImage();
+                        nutritionController.discardAiEstimate();
+                      },
                       icon: const Icon(Icons.delete_outline_rounded, size: 18),
                     ),
                   ],
@@ -282,22 +347,120 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
                           Expanded(
                             child: OutlinedButton.icon(
                               key: const ValueKey('ai_error_retry_camera'),
-                              onPressed: () => imageController.acquireImage(ImageAcquisitionSource.camera),
+                              onPressed: () => acquireAndAnalyze(
+                                ImageAcquisitionSource.camera,
+                              ),
                               icon: const Icon(Icons.photo_camera_outlined, size: 16),
-                              label: const Text('Camera'),
+                              label: Text(languageCode == 'tr' ? 'Kamera' : 'Camera'),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: OutlinedButton.icon(
                               key: const ValueKey('ai_error_retry_gallery'),
-                              onPressed: () => imageController.acquireImage(ImageAcquisitionSource.gallery),
+                              onPressed: () => acquireAndAnalyze(
+                                ImageAcquisitionSource.gallery,
+                              ),
                               icon: const Icon(Icons.photo_library_outlined, size: 16),
-                              label: const Text('Gallery'),
+                              label: Text(languageCode == 'tr' ? 'Galeri' : 'Gallery'),
                             ),
                           ),
                         ],
                       ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
+              // AI Vision Backend Analysis Error State
+              if (nutritionState.aiAnalysisError != null &&
+                  !nutritionState.isAnalyzingPhoto) ...[
+                Container(
+                  key: const ValueKey('ai_analysis_error_card'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: colorScheme.errorContainer.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colorScheme.error),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            nutritionState.aiAnalysisRequiresConsent
+                                ? Icons.privacy_tip_outlined
+                                : Icons.cloud_off_rounded,
+                            size: 18,
+                            color: colorScheme.error,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              nutritionState.aiAnalysisRequiresConsent
+                                  ? (languageCode == 'tr'
+                                      ? 'Yemek fotoğraflarının yapay zeka ile analiz edilebilmesi için KVKK açık rızası gerekiyor.'
+                                      : 'Explicit AI Vision consent (KVKK Art. 9) is required to analyze meal photos.')
+                                  : nutritionState.aiAnalysisError!,
+                              key: const ValueKey('ai_analysis_error_message'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onErrorContainer,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (acquiredImage != null) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: nutritionState.aiAnalysisRequiresConsent
+                              ? FilledButton.icon(
+                                  key: const ValueKey(
+                                    'ai_grant_consent_and_retry_button',
+                                  ),
+                                  onPressed: grantConsentAndRetry,
+                                  icon: const Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    languageCode == 'tr'
+                                        ? 'İzni Onayla ve Fotoğrafı Analiz Et'
+                                        : 'Grant Consent & Analyze Photo',
+                                  ),
+                                )
+                              : FilledButton.tonalIcon(
+                                  key: const ValueKey(
+                                    'ai_retry_analysis_button',
+                                  ),
+                                  onPressed: () =>
+                                      nutritionController.startAiPhotoAnalysis(
+                                    sourceType: acquiredImage.source ==
+                                            ImageAcquisitionSource.camera
+                                        ? 'Camera'
+                                        : 'Gallery',
+                                    targetCategory: estimate?.targetCategory ??
+                                        MealCategory.lunch,
+                                    acquiredImage: acquiredImage,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    languageCode == 'tr'
+                                        ? 'Tekrar Dene'
+                                        : 'Retry Analysis',
+                                  ),
+                                ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -315,7 +478,9 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
                       const SizedBox(height: 12),
                       Text(
                         imageState.isSanitizing
-                            ? 'Sanitizing image (stripping EXIF, normalizing orientation, compressing)...'
+                            ? (languageCode == 'tr'
+                                ? 'Fotoğraf hazırlanıyor (EXIF temizleniyor, sıkıştırılıyor)...'
+                                : 'Sanitizing image (stripping EXIF, normalizing orientation, compressing)...')
                             : l10n.nutritionAiAnalyzingStatus,
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium?.copyWith(
@@ -348,7 +513,11 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          l10n.nutritionAiImagePreparationStatus,
+                          showMockDisclaimer
+                              ? l10n.nutritionAiImagePreparationStatus
+                              : (languageCode == 'tr'
+                                  ? 'Fotoğraf analiz için hazır. Aşağıdaki butona dokunarak kalori ve makro analizini başlatabilirsiniz.'
+                                  : 'Photo is ready for analysis. Tap below to start calorie and macro analysis.'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurface,
                             fontWeight: FontWeight.w600,
@@ -359,13 +528,42 @@ class AiPhotoAnalysisSheet extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                OutlinedButton(
-                  key: const ValueKey('ai_discard_button'),
-                  onPressed: () {
-                    imageController.cancel();
-                    Navigator.of(context).pop();
-                  },
-                  child: Text(l10n.nutritionAiDiscardAction),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        key: const ValueKey('ai_discard_button'),
+                        onPressed: () {
+                          imageController.cancel();
+                          nutritionController.discardAiEstimate();
+                          Navigator.of(context).pop();
+                        },
+                        child: Text(l10n.nutritionAiDiscardAction),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        key: const ValueKey('ai_start_analysis_button'),
+                        onPressed: () =>
+                            nutritionController.startAiPhotoAnalysis(
+                          sourceType: acquiredImage.source ==
+                                  ImageAcquisitionSource.camera
+                              ? 'Camera'
+                              : 'Gallery',
+                          targetCategory: MealCategory.lunch,
+                          acquiredImage: acquiredImage,
+                        ),
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                        label: Text(
+                          languageCode == 'tr'
+                              ? 'Fotoğrafı Analiz Et'
+                              : 'Analyze Photo',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ] else if (estimate != null) ...[
                 Text(

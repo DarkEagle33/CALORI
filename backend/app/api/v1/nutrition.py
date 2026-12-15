@@ -718,12 +718,19 @@ async def recognize_meal_photo(
             detail="Vision recognition error.",
         )
 
-    # 7. Persist analysis draft and child detected items atomically
+    # 7. Persist analysis draft and child detected items atomically, then compute catalog matches
     analysis = await create_vision_recognition_analysis(
         session=session,
         user_id=user_id,
         recognition_result=result,
         meal_type_hint=meal_type,
+    )
+    analysis, matched_items = await get_ai_analysis_with_matches(
+        session=session,
+        user_id=user_id,
+        analysis_id=analysis.id,
+        run_matcher=True,
+        auto_link_exact=True,
     )
     await session.commit()
 
@@ -736,9 +743,7 @@ async def recognize_meal_photo(
         source_type=analysis.source_type,
         provider_name=analysis.provider_name,
         model_name=analysis.model_name,
-        detected_items=[
-            AIDetectedFoodItemResponse.model_validate(item) for item in analysis.items
-        ],
+        detected_items=matched_items,
         provider_metadata=analysis.raw_response_json or {},
         created_at=analysis.created_at,
         updated_at=analysis.updated_at,

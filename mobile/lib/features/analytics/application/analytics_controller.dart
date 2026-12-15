@@ -139,6 +139,12 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
   final WorkoutRepository _workoutRepository;
   final UserOnboardingRepository _onboardingRepository;
   final KiboCompanionController _kiboCompanion;
+  String? lastWeightError;
+
+  static DateTime currentLocalTodayUtc() {
+    final now = DateTime.now();
+    return DateTime.utc(now.year, now.month, now.day);
+  }
 
   static AnalyticsDashboardState _computeDashboardState({
     required AnalyticsRepository analyticsRepository,
@@ -506,6 +512,7 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
     required double weightKg,
     String? notes,
   }) async {
+    lastWeightError = null;
     try {
       final added = await _analyticsRepository.addWeightMeasurement(
         dateKey: dateKey,
@@ -513,6 +520,7 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
         notes: notes,
       );
       if (added == null) {
+        lastWeightError = 'duplicate';
         return false;
       }
       await refreshAnalytics();
@@ -520,7 +528,8 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
         KiboContextualReaction.analyticsWeightRecorded,
       );
       return true;
-    } catch (_) {
+    } catch (e) {
+      lastWeightError = e.toString();
       return false;
     }
   }
@@ -532,6 +541,7 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
     required double weightKg,
     String? notes,
   }) async {
+    lastWeightError = null;
     try {
       final updated = await _analyticsRepository.updateWeightMeasurement(
         id: id,
@@ -540,6 +550,7 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
         notes: notes,
       );
       if (updated == null) {
+        lastWeightError = 'duplicate';
         return false;
       }
       await refreshAnalytics();
@@ -547,7 +558,8 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
         KiboContextualReaction.analyticsWeightRecorded,
       );
       return true;
-    } catch (_) {
+    } catch (e) {
+      lastWeightError = e.toString();
       return false;
     }
   }
@@ -563,12 +575,16 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
   /// the weight tracking repository without creating duplicate weight records.
   Future<bool> syncCurrentWeightFromProfile({
     required double weightKg,
-    String dateKey = '2026-04-06',
+    String? dateKey,
   }) async {
+    final effectiveDateKey = dateKey ??
+        (_analyticsRepository is LocalDevelopmentAnalyticsRepository
+            ? '2026-04-06'
+            : NutritionController.formatDateKey(currentLocalTodayUtc()));
     final existingList = await _analyticsRepository.getWeightMeasurements();
     WeightMeasurement? matchingForDate;
     for (final item in existingList) {
-      if (item.dateKey == dateKey) {
+      if (item.dateKey == effectiveDateKey) {
         matchingForDate = item;
         break;
       }
@@ -576,13 +592,13 @@ class AnalyticsController extends StateNotifier<AnalyticsDashboardState> {
     if (matchingForDate != null) {
       return updateWeightMeasurement(
         id: matchingForDate.id,
-        dateKey: dateKey,
+        dateKey: effectiveDateKey,
         weightKg: weightKg,
         notes: matchingForDate.notes,
       );
     }
     return addWeightMeasurement(
-      dateKey: dateKey,
+      dateKey: effectiveDateKey,
       weightKg: weightKg,
       notes: 'Profile measurement sync',
     );
@@ -698,12 +714,14 @@ final analyticsControllerProvider =
   final workoutRepo = ref.watch(workoutRepositoryProvider);
   final onboardingRepo = ref.watch(userOnboardingRepositoryProvider);
 
+  final isRemote = target == RepositoryTargetType.remoteApi;
   final controller = AnalyticsController(
     analyticsRepository: analyticsRepo,
     nutritionRepository: nutritionRepo,
     workoutRepository: workoutRepo,
     onboardingRepository: onboardingRepo,
     companionController: companionController,
+    referenceDate: isRemote ? AnalyticsController.currentLocalTodayUtc() : null,
   );
 
   // Listen to upstream controllers so edits in Nutrition, Workout or Onboarding trigger analytics updates without recreating the controller.

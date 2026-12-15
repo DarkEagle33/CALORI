@@ -14,6 +14,7 @@ import '../companion/domain/companion_models.dart';
 import '../companion/presentation/kibo_chat_screen.dart';
 import '../companion/presentation/kibo_companion_banner.dart';
 import '../nutrition/application/nutrition_controller.dart';
+import '../nutrition/domain/nutrition_calculator.dart';
 import '../onboarding/application/onboarding_controller.dart';
 import '../workout/application/workout_controller.dart';
 
@@ -45,28 +46,105 @@ class HomeScreen extends ConsumerWidget {
       final workoutState = ref.watch(workoutControllerProvider);
       final onboardingState = ref.watch(onboardingControllerProvider);
       final analyticsState = ref.watch(analyticsControllerProvider);
+      final languageCode = Localizations.localeOf(context).languageCode;
+      final isTr = languageCode == 'tr';
+
+      // Reset daily calorie and macro budgets automatically when a new calendar day starts.
+      final realTodayKey = NutritionController.formatDateKey(
+        NutritionController.currentLocalTodayUtc(),
+      );
+      if (nutritionState.selectedDateKey != realTodayKey) {
+        Future.microtask(
+          () => ref
+              .read(nutritionControllerProvider.notifier)
+              .syncToTodayIfDayChanged(),
+        );
+      }
 
       final summary = nutritionState.dailySummary;
       final totals = summary.dailyTotals;
-      final calorieTarget = summary.optionalCalorieTargetKcal;
-      final proteinTarget = summary.optionalProteinTargetGrams;
 
-      final calorieSubtitle = calorieTarget != null
-          ? '${totals.caloriesKcal.toStringAsFixed(0)} / ${calorieTarget.toStringAsFixed(0)} kcal'
-          : '${totals.caloriesKcal.toStringAsFixed(0)} kcal • ${l10n.nutritionNoTargetSetNote}';
-      final calorieProgress = (calorieTarget != null && calorieTarget > 0)
-          ? (totals.caloriesKcal / calorieTarget).clamp(0.0, 1.0)
-          : 0.0;
+      final latestWeightKg =
+          analyticsState.weightHistory.measurements.isNotEmpty
+              ? analyticsState.weightHistory.measurements.last.weightKg
+              : onboardingState.completedRecord?.bodyMeasurements.currentWeightKg;
 
-      final proteinValue = proteinTarget != null
-          ? '${totals.proteinGrams.toStringAsFixed(0)} / ${proteinTarget.toStringAsFixed(0)}g'
-          : '${totals.proteinGrams.toStringAsFixed(0)}g';
-      final proteinProgress = (proteinTarget != null && proteinTarget > 0)
-          ? (totals.proteinGrams / proteinTarget).clamp(0.0, 1.0)
-          : 0.0;
+      final targets = DailyNutritionTargetCalculator.calculateFromProfile(
+        record: onboardingState.completedRecord,
+        latestWeightKg: latestWeightKg,
+        overrideCalorieTargetKcal: summary.optionalCalorieTargetKcal,
+        overrideProteinTargetGrams: summary.optionalProteinTargetGrams,
+      );
 
-      final carbsValue = '${totals.carbsGrams.toStringAsFixed(0)}g';
-      final fatValue = '${totals.fatGrams.toStringAsFixed(0)}g';
+      final String calorieSubtitle;
+      final double calorieProgress;
+      if (targets != null && targets.caloriesKcal > 0) {
+        final remainingKcal = targets.caloriesKcal - totals.caloriesKcal;
+        if (remainingKcal >= 0) {
+          calorieSubtitle = isTr
+              ? '${remainingKcal.toStringAsFixed(0)} kcal kaldı • Hedef: ${targets.caloriesKcal.toStringAsFixed(0)} kcal'
+              : '${remainingKcal.toStringAsFixed(0)} kcal left • Target: ${targets.caloriesKcal.toStringAsFixed(0)} kcal';
+        } else {
+          calorieSubtitle = isTr
+              ? '${remainingKcal.abs().toStringAsFixed(0)} kcal aşıldı • Hedef: ${targets.caloriesKcal.toStringAsFixed(0)} kcal'
+              : '${remainingKcal.abs().toStringAsFixed(0)} kcal over • Target: ${targets.caloriesKcal.toStringAsFixed(0)} kcal';
+        }
+        calorieProgress =
+            (remainingKcal / targets.caloriesKcal).clamp(0.0, 1.0);
+      } else {
+        calorieSubtitle =
+            '${totals.caloriesKcal.toStringAsFixed(0)} kcal • ${l10n.nutritionNoTargetSetNote}';
+        calorieProgress = 0.0;
+      }
+
+      String formatMacroRemaining(double? targetGrams, double consumedGrams) {
+        if (targetGrams == null || targetGrams <= 0) {
+          return '${consumedGrams.toStringAsFixed(0)}g';
+        }
+        final remaining = targetGrams - consumedGrams;
+        if (remaining >= 0) {
+          return isTr
+              ? '${remaining.toStringAsFixed(0)}g kaldı'
+              : '${remaining.toStringAsFixed(0)}g left';
+        }
+        return isTr
+            ? '+${remaining.abs().toStringAsFixed(0)}g fazla'
+            : '+${remaining.abs().toStringAsFixed(0)}g over';
+      }
+
+      double macroRemainingProgress(double? targetGrams, double consumedGrams) {
+        if (targetGrams == null || targetGrams <= 0) {
+          return 0.0;
+        }
+        return ((targetGrams - consumedGrams) / targetGrams).clamp(0.0, 1.0);
+      }
+
+      final proteinValue = formatMacroRemaining(
+        targets?.proteinGrams,
+        totals.proteinGrams,
+      );
+      final proteinProgress = macroRemainingProgress(
+        targets?.proteinGrams,
+        totals.proteinGrams,
+      );
+
+      final carbsValue = formatMacroRemaining(
+        targets?.carbsGrams,
+        totals.carbsGrams,
+      );
+      final carbsProgress = macroRemainingProgress(
+        targets?.carbsGrams,
+        totals.carbsGrams,
+      );
+
+      final fatValue = formatMacroRemaining(
+        targets?.fatGrams,
+        totals.fatGrams,
+      );
+      final fatProgress = macroRemainingProgress(
+        targets?.fatGrams,
+        totals.fatGrams,
+      );
 
       final waterLiters = summary.waterIntakeMl / 1000.0;
       final waterValue = '${waterLiters.toStringAsFixed(1)} L';
@@ -85,10 +163,6 @@ class HomeScreen extends ConsumerWidget {
             )
           : l10n.workoutTodaySummaryNone;
 
-      final latestWeightKg =
-          analyticsState.weightHistory.measurements.isNotEmpty
-              ? analyticsState.weightHistory.measurements.last.weightKg
-              : onboardingState.completedRecord?.bodyMeasurements.currentWeightKg;
       final targetWeightKg = onboardingState
           .completedRecord?.fitnessGoalPreferences.targetWeightKg;
       final weightTrendSubtitle = latestWeightKg != null
@@ -107,7 +181,7 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
 
-          // 1. Daily Calorie Summary (Real user state)
+          // 1. Daily Calorie Summary (Real user state — remaining countdown)
           PremiumSectionCard(
             leadingIcon: Icons.local_fire_department_outlined,
             title: l10n.homeDailyCalorieTitle,
@@ -131,7 +205,7 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
 
-          // 2. Macronutrient Summary (Real user state)
+          // 2. Macronutrient Summary (Real user state — remaining countdown)
           PremiumSectionCard(
             leadingIcon: Icons.pie_chart_outline_rounded,
             title: l10n.homeMacroSummaryTitle,
@@ -150,7 +224,7 @@ class HomeScreen extends ConsumerWidget {
                   child: _MacroPill(
                     label: l10n.homeMacroCarbs,
                     value: carbsValue,
-                    progress: 0.0,
+                    progress: carbsProgress,
                     color: tokens?.macroCarbs ?? colorScheme.tertiary,
                   ),
                 ),
@@ -159,7 +233,7 @@ class HomeScreen extends ConsumerWidget {
                   child: _MacroPill(
                     label: l10n.homeMacroFat,
                     value: fatValue,
-                    progress: 0.0,
+                    progress: fatProgress,
                     color: tokens?.macroFat ?? colorScheme.secondary,
                   ),
                 ),

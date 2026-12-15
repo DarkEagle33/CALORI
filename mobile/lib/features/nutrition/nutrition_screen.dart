@@ -59,16 +59,35 @@ class NutritionScreen extends ConsumerWidget {
         ? ImageAcquisitionSource.camera
         : ImageAcquisitionSource.gallery;
 
+    controller.discardAiEstimate();
+
     // Trigger platform image acquisition and local sanitization
     final acquisitionFuture = imageController.acquireImage(source);
 
-    // In development mode, also trigger the simulated estimate so mock testing flows remain intact
+    // In development mode, trigger the simulated estimate immediately so mock testing flows remain intact.
+    // In real authenticated mode, chain AI vision analysis right after local image sanitization succeeds.
     Future<void>? analysisFuture;
     if (isDevMode) {
       analysisFuture = controller.startAiPhotoAnalysis(
         sourceType: sourceType,
         targetCategory: MealCategory.lunch,
       );
+    } else {
+      analysisFuture = acquisitionFuture.then((acquiredOk) async {
+        if (!acquiredOk) {
+          return;
+        }
+        final acquired =
+            ref.read(imageAcquisitionControllerProvider).acquiredImage;
+        if (acquired == null) {
+          return;
+        }
+        await controller.startAiPhotoAnalysis(
+          sourceType: sourceType,
+          targetCategory: MealCategory.lunch,
+          acquiredImage: acquired,
+        );
+      });
     }
 
     await showModalBottomSheet<void>(
@@ -79,9 +98,7 @@ class NutritionScreen extends ConsumerWidget {
     );
 
     await acquisitionFuture;
-    if (analysisFuture != null) {
-      await analysisFuture;
-    }
+    await analysisFuture;
   }
 
   IconData _iconForCategory(MealCategory category) {
