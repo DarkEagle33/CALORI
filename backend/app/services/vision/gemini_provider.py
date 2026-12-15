@@ -103,8 +103,8 @@ class GeminiVisionProvider(VisionProvider):
         return f"<GeminiVisionProvider model='{self._model_name}' api_key='{masked}'>"
 
     _FALLBACK_MODELS: tuple[str, ...] = (
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
     )
 
     def _candidate_models(self) -> list[str]:
