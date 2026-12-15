@@ -158,7 +158,7 @@ class ProfileScreen extends ConsumerWidget {
         ? '${completedRecord.fitnessGoalPreferences.primaryGoal.localizedTitle(l10n)} • $formattedCurrentWeight'
         : l10n.profileUserSummarySubtitle;
 
-    const referenceYear = 2026;
+    final referenceYear = isDevMode ? 2026 : DateTime.now().year;
     final birthYear = completedRecord?.userProfile.birthYear;
     final ageText = birthYear != null
         ? l10n.profileAgeYearsValue(referenceYear - birthYear, birthYear)
@@ -203,30 +203,52 @@ class ProfileScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    l10n.profileCompletionLabel(
-                      completion.completionPercentage,
-                      completion.filledFieldsCount,
-                      completion.totalFieldsCount,
+                  CaloriRingGauge(
+                    progress: completion.completionRatio,
+                    color: colorScheme.primary,
+                    trackColor: colorScheme.surfaceContainerHighest,
+                    size: 56,
+                    strokeWidth: 6,
+                    child: Text(
+                      '${completion.completionPercentage}%',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: colorScheme.primary,
+                      ),
                     ),
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.profileCompletionLabel(
+                            completion.completionPercentage,
+                            completion.filledFieldsCount,
+                            completion.totalFieldsCount,
+                          ),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            key: const Key('profile_completion_progress_bar'),
+                            value: completion.completionRatio,
+                            minHeight: 7,
+                            backgroundColor:
+                                colorScheme.surfaceContainerHighest,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  key: const Key('profile_completion_progress_bar'),
-                  value: completion.completionRatio,
-                  minHeight: 7,
-                  backgroundColor: colorScheme.surfaceContainerHighest,
-                ),
               ),
               const SizedBox(height: 12),
               _ProfileKeyValueRow(

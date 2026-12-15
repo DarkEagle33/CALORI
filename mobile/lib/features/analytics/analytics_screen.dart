@@ -88,13 +88,20 @@ class AnalyticsScreen extends ConsumerWidget {
         // Date Range Selector & Dev Dataset Mode Toggle
         Container(
           key: const ValueKey('analytics_range_selector_card'),
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: tokens?.cardSurface ?? colorScheme.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(
               color: tokens?.borderOutline ?? colorScheme.outlineVariant,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: tokens?.softShadow ?? Colors.black.withValues(alpha: 0.04),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -686,10 +693,14 @@ class _AnalyticsMetricBox extends StatelessWidget {
 
     return Container(
       key: boxKey,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: tokens?.mutedSurface ?? colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
+        color: tokens?.mutedSurface.withValues(alpha: 0.7) ??
+            colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -698,9 +709,10 @@ class _AnalyticsMetricBox extends StatelessWidget {
             label,
             style: theme.textTheme.labelSmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 3),
           Text(
             value,
             style: theme.textTheme.titleSmall?.copyWith(

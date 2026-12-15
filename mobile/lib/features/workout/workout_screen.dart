@@ -83,12 +83,12 @@ class WorkoutScreen extends ConsumerWidget {
 
     return ListView(
       key: const PageStorageKey<String>('shell_tab_workout'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: [
         const KiboCompanionBanner(
           screenContext: KiboCompanionContext.workout,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
         if (isDevMode) ...[
           // Development Mock Data Banner
@@ -377,25 +377,32 @@ class _WorkoutStatChip extends StatelessWidget {
 
     return Container(
       key: chipKey,
-      width: 102,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      width: 108,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       decoration: BoxDecoration(
-        color: tokens?.mutedSurface ?? colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
+        color: tokens?.mutedSurface.withValues(alpha: 0.7) ??
+            colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: theme.textTheme.labelSmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 5),
           Text(
             value,
-            style: theme.textTheme.titleSmall?.copyWith(
+            style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w800,
               color: colorScheme.primary,
             ),

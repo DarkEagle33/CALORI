@@ -151,13 +151,20 @@ class NutritionScreen extends ConsumerWidget {
         // Date Selector & Dev Badge Bar
         Container(
           key: const ValueKey('nutrition_date_selector_card'),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: tokens?.cardSurface ?? colorScheme.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(
               color: tokens?.borderOutline ?? colorScheme.outlineVariant,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: tokens?.softShadow ?? Colors.black.withValues(alpha: 0.04),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Row(
             children: [
