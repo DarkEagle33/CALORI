@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     VISION_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1, le=120)
     VISION_MAX_IMAGE_BYTES: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
     VISION_MAX_IMAGE_DIMENSION: int = Field(default=4096, ge=100, le=8192)
-    VISION_MAX_OUTPUT_TOKENS: int = Field(default=1024, ge=256, le=4096)
+    VISION_MAX_OUTPUT_TOKENS: int = Field(default=2048, ge=256, le=4096)
 
     # Commercial Vision Provider API Keys & Model Names (Phase 3.4.5A Readiness)
     GEMINI_API_KEY: str = Field(default="", repr=False)

@@ -163,7 +163,7 @@ class GeminiVisionProvider(VisionProvider):
                 "responseMimeType": "application/json",
                 "responseSchema": GEMINI_RESPONSE_SCHEMA,
                 "temperature": 0.2,
-                "maxOutputTokens": self._max_output_tokens,
+                "maxOutputTokens": max(self._max_output_tokens, 2048),
             },
         }
 
@@ -178,11 +178,17 @@ class GeminiVisionProvider(VisionProvider):
             for idx, model_name in enumerate(candidate_models):
                 active_model = model_name
                 endpoint_url = f"{self._base_url}/models/{model_name}:generateContent"
+                request_payload = dict(payload)
+                gen_cfg = dict(payload["generationConfig"])
+                if model_name.startswith("gemini-2.5-"):
+                    # Prevent thinking tokens from exhausting maxOutputTokens and truncating JSON
+                    gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+                request_payload["generationConfig"] = gen_cfg
                 try:
                     response = await client.post(
                         endpoint_url,
                         headers=headers,
-                        json=payload,
+                        json=request_payload,
                     )
                 except httpx.TimeoutException as exc:
                     if idx < len(candidate_models) - 1:
@@ -200,8 +206,8 @@ class GeminiVisionProvider(VisionProvider):
                 if response.status_code == 200:
                     break
 
-                # Transient overload / unavailable / rate-limit: fall back to next verified model
-                if response.status_code in (429, 500, 502, 503, 504) and idx < len(candidate_models) - 1:
+                # Transient overload / unavailable / rate-limit / missing model: fall back to next verified model
+                if response.status_code in (404, 429, 500, 502, 503, 504) and idx < len(candidate_models) - 1:
                     if self._injected_client is None:
                         await asyncio.sleep(0.4)
                     continue
@@ -251,7 +257,12 @@ class GeminiVisionProvider(VisionProvider):
 
         first_candidate = candidates[0]
         content_parts = first_candidate.get("content", {}).get("parts", [])
-        if not content_parts or "text" not in content_parts[0]:
+        text_parts = [
+            part["text"]
+            for part in content_parts
+            if isinstance(part, dict) and isinstance(part.get("text"), str) and not part.get("thought")
+        ]
+        if not text_parts:
             return VisionRecognitionResult(
                 provider_name=self.provider_name,
                 model_name=active_model,
@@ -263,12 +274,17 @@ class GeminiVisionProvider(VisionProvider):
                 },
             )
 
-        raw_text = content_parts[0]["text"]
+        raw_text = "\n".join(text_parts).strip()
+        if raw_text.startswith("```"):
+            raw_text = raw_text.strip("`").strip()
+            if raw_text.lower().startswith("json"):
+                raw_text = raw_text[4:].strip()
         try:
             structured_data = json.loads(raw_text)
         except json.JSONDecodeError as exc:
+            finish_reason = first_candidate.get("finishReason")
             raise VisionError(
-                "Failed to parse structured JSON text from Gemini candidate output.",
+                f"Failed to parse structured JSON text from Gemini ({active_model}, finishReason={finish_reason}).",
                 provider_name=self.provider_name,
             ) from exc
 

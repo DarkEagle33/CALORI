@@ -715,7 +715,7 @@ async def recognize_meal_photo(
     except VisionError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Vision recognition error.",
+            detail=exc.message or "Vision recognition error.",
         )
 
     # 7. Persist analysis draft and child detected items atomically, then compute catalog matches
