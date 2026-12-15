@@ -454,17 +454,42 @@ class NutritionScreen extends ConsumerWidget {
                 'P ${meal.totals.proteinGrams.toStringAsFixed(1)}g • '
                 'C ${meal.totals.carbsGrams.toStringAsFixed(1)}g • '
                 'F ${meal.totals.fatGrams.toStringAsFixed(1)}g',
-            trailing: IconButton(
-              key: ValueKey('add_food_to_${meal.category.name}_button'),
-              tooltip: l10n.nutritionLogFoodAction,
-              onPressed: () => _openFoodSearchSheet(
-                context,
-                initialCategory: meal.category,
-              ),
-              icon: Icon(
-                Icons.add_circle_outline_rounded,
-                color: colorScheme.primary,
-              ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (meal.category == MealCategory.snacks)
+                  TextButton.icon(
+                    key: const ValueKey('quick_calorie_snacks_button'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: () => _openFoodSearchSheet(
+                      context,
+                      initialCategory: MealCategory.snacks,
+                      initialQuickCalorieMode: true,
+                    ),
+                    icon: const Icon(
+                      Icons.local_fire_department_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      languageCode == 'tr' ? 'Hızlı kcal' : 'Quick kcal',
+                    ),
+                  ),
+                IconButton(
+                  key: ValueKey('add_food_to_${meal.category.name}_button'),
+                  tooltip: l10n.nutritionLogFoodAction,
+                  onPressed: () => _openFoodSearchSheet(
+                    context,
+                    initialCategory: meal.category,
+                  ),
+                  icon: Icon(
+                    Icons.add_circle_outline_rounded,
+                    color: colorScheme.primary,
+                  ),
+                ),
+              ],
             ),
             child: meal.isEmpty
                 ? Padding(

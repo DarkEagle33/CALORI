@@ -314,9 +314,13 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                     labelText: languageCode == 'tr'
                         ? 'Öğün / Menü Adı (İsteğe bağlı)'
                         : 'Meal / Menu Name (Optional)',
-                    hintText: languageCode == 'tr'
-                        ? 'örn. KYK Akşam Menüsü'
-                        : 'e.g. Cafeteria Dinner Menu',
+                    hintText: _selectedCategory == MealCategory.snacks
+                        ? (languageCode == 'tr'
+                            ? 'örn. Paketli Gıda / Bisküvi / Çikolata'
+                            : 'e.g. Packaged Snack / Bar / Biscuit')
+                        : (languageCode == 'tr'
+                            ? 'örn. KYK Akşam Menüsü'
+                            : 'e.g. Cafeteria Dinner Menu'),
                     prefixIcon: const Icon(Icons.restaurant_menu_rounded),
                     isDense: true,
                   ),
@@ -448,6 +452,8 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                       ('main', 'Ana Yemek', 'Main Dishes'),
                       ('soup', 'Çorba', 'Soups'),
                       ('grain', 'Pilav & Makarna', 'Grains'),
+                      ('fruit', 'Meyve', 'Fruits'),
+                      ('vegetable', 'Sebze', 'Vegetables'),
                       ('dessert', 'Tatlı', 'Desserts'),
                       ('supplement', 'Destekler', 'Supplements'),
                     ])
