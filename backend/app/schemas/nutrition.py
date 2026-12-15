@@ -51,10 +51,10 @@ class FoodCatalogItemUpdate(BaseModel):
     name_tr: str | None = Field(None, min_length=1, max_length=160)
     category: str | None = Field(None, min_length=1, max_length=40)
     default_portion_grams: Decimal | None = Field(None, gt=Decimal("0.0"), le=Decimal("5000.0"))
-    calories_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("950.0"))
-    protein_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("100.0"))
-    carbs_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("100.0"))
-    fat_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("100.0"))
+    calories_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("10000.0"))
+    protein_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("1000.0"))
+    carbs_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("1000.0"))
+    fat_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("1000.0"))
     fiber_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("100.0"))
 
 
@@ -93,10 +93,10 @@ class MealEntryCreate(BaseModel):
     # Manual or custom entry fields (used when food_catalog_item_id is omitted)
     food_name_en: str | None = Field(None, min_length=1, max_length=160)
     food_name_tr: str | None = Field(None, min_length=1, max_length=160)
-    calories_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("950.0"))
-    protein_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("100.0"))
-    carbs_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("100.0"))
-    fat_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("100.0"))
+    calories_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("10000.0"))
+    protein_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("1000.0"))
+    carbs_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("1000.0"))
+    fat_per_100g: Decimal | None = Field(None, ge=Decimal("0.0"), le=Decimal("1000.0"))
 
     logged_at: datetime | None = None
     notes: str | None = None

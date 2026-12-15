@@ -104,7 +104,7 @@ async def get_food_catalog_item(
     stmt = select(FoodCatalogItem).where(
         FoodCatalogItem.id == food_id,
         or_(
-            and_(FoodCatalogItem.created_by_user_id.is_(None), FoodCatalogItem.is_verified.is_(True)),
+            FoodCatalogItem.created_by_user_id.is_(None),
             FoodCatalogItem.created_by_user_id == user_id,
         ),
     )
@@ -1126,7 +1126,7 @@ async def update_ai_analysis_item(
         cat_stmt = select(FoodCatalogItem).where(
             FoodCatalogItem.id == data.candidate_food_catalog_item_id,
             or_(
-                FoodCatalogItem.is_verified.is_(True),
+                FoodCatalogItem.created_by_user_id.is_(None),
                 FoodCatalogItem.created_by_user_id == user_id,
             ),
         )
@@ -1213,7 +1213,7 @@ async def add_ai_analysis_item(
         cat_stmt = select(FoodCatalogItem).where(
             FoodCatalogItem.id == data.candidate_food_catalog_item_id,
             or_(
-                FoodCatalogItem.is_verified.is_(True),
+                FoodCatalogItem.created_by_user_id.is_(None),
                 FoodCatalogItem.created_by_user_id == user_id,
             ),
         )
@@ -1347,7 +1347,7 @@ async def confirm_multi_item_ai_analysis(
         cat_stmt = select(FoodCatalogItem).where(
             FoodCatalogItem.id == catalog_id,
             or_(
-                FoodCatalogItem.is_verified.is_(True),
+                FoodCatalogItem.created_by_user_id.is_(None),
                 FoodCatalogItem.created_by_user_id == user_id,
             ),
         )
