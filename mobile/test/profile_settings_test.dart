@@ -462,10 +462,10 @@ void main() {
           KiboCommunicationPersonality.analytical,
         );
 
-        // 5. AI Provider disconnected configuration sheet
+        // 5. AI Provider & Personal BYOK API Key sheet (located in top Bento grid)
         await tester.scrollUntilVisible(
           find.byKey(const Key('profile_ai_provider_config_button')),
-          200,
+          -200,
           scrollable: profileScrollable,
         );
         await tester.pumpAndSettle();
@@ -474,7 +474,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Disconnected • Not Configured'), findsWidgets);
+        expect(
+          find.byKey(const Key('ai_provider_user_api_key_field')),
+          findsOneWidget,
+        );
         await tester.tap(
           find.byKey(const ValueKey('ai_provider_option_openai')),
         );

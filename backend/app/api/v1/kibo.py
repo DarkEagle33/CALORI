@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 
 from app.api.deps import CurrentUserDep, RlsDbSessionDep
 from app.schemas.kibo import (
@@ -29,9 +29,11 @@ from app.services.kibo import (
 router = APIRouter(prefix="/kibo", tags=["kibo"])
 
 
-def get_kibo_provider_dep() -> KiboProvider:
-    """FastAPI dependency returning the configured KiboProvider without exposing Settings as query params."""
-    return get_kibo_provider()
+def get_kibo_provider_dep(
+    x_user_gemini_api_key: Annotated[str | None, Header(alias="X-User-Gemini-Api-Key")] = None,
+) -> KiboProvider:
+    """FastAPI dependency returning the configured KiboProvider, honoring optional BYOK user Gemini key."""
+    return get_kibo_provider(user_api_key_override=x_user_gemini_api_key)
 
 
 def _parse_user_uuid(current_user: CurrentUserDep) -> uuid.UUID:

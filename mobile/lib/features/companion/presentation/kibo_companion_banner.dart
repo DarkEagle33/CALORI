@@ -36,19 +36,19 @@ class KiboCompanionBanner extends ConsumerWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 260),
       key: ValueKey('kibo_companion_${screenContext.name}'),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: tokens?.cardSurface ?? colorScheme.surface,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: moodAccent.withValues(alpha: 0.38),
-          width: 1.2,
+          color: moodAccent.withValues(alpha: 0.35),
+          width: 1.1,
         ),
         boxShadow: [
           BoxShadow(
-            color: moodAccent.withValues(alpha: 0.08),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: moodAccent.withValues(alpha: 0.06),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -64,15 +64,15 @@ class KiboCompanionBanner extends ConsumerWidget {
                   KiboCharacterSlot(
                     animationState: companionState.animationState,
                     expression: companionState.expression,
-                    size: 62,
+                    size: 46,
                     ringAccentColor: moodAccent,
                   ),
                   Positioned(
                     right: 0,
                     bottom: 0,
                     child: Container(
-                      width: 14,
-                      height: 14,
+                      width: 12,
+                      height: 12,
                       decoration: BoxDecoration(
                         color: moodAccent,
                         shape: BoxShape.circle,
@@ -85,15 +85,12 @@ class KiboCompanionBanner extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    Row(
                       children: [
                         Text(
                           l10n.kiboName,
@@ -102,9 +99,10 @@ class KiboCompanionBanner extends ConsumerWidget {
                             color: colorScheme.onSurface,
                           ),
                         ),
+                        const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 7,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
@@ -117,37 +115,21 @@ class KiboCompanionBanner extends ConsumerWidget {
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: moodAccent,
                               fontWeight: FontWeight.w800,
-                              fontSize: 10,
+                              fontSize: 9.5,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l10n.kiboRoleBadge,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
                     if (companionState.isBubbleVisible) ...[
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens?.mutedSurface ??
-                              colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          companionState.localizedMessage(l10n),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurface,
-                            height: 1.3,
-                          ),
+                      const SizedBox(height: 4),
+                      Text(
+                        companionState.localizedMessage(l10n),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          height: 1.28,
                         ),
                       ),
                     ],

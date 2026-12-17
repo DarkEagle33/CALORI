@@ -13,6 +13,7 @@ import '../domain/companion_models.dart';
 import '../domain/kibo_action_models.dart';
 import '../domain/kibo_chat_models.dart';
 import 'kibo_character_avatar.dart';
+import 'kibo_weekly_report_sheet.dart';
 
 /// Dedicated Kibo AI Companion chat screen using CALORI's existing theme,
 /// localization, responsive layout, and Riverpod state management.
@@ -169,6 +170,14 @@ class _KiboChatScreenState extends ConsumerState<KiboChatScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            key: const Key('kibo_weekly_report_button'),
+            tooltip: Localizations.localeOf(context).languageCode == 'tr'
+                ? 'Haftalık Rapor'
+                : 'Weekly Report',
+            onPressed: () => KiboWeeklyReportSheet.show(context),
+            icon: const Icon(Icons.insights_rounded),
+          ),
           IconButton(
             key: const Key('kibo_clear_chat_button'),
             tooltip: l10n.kiboChatClearTooltip,
@@ -340,6 +349,132 @@ class _KiboChatScreenState extends ConsumerState<KiboChatScreen> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
+                        IconButton.filledTonal(
+                          key: const Key('kibo_voice_command_button'),
+                          tooltip: localeCode == 'tr'
+                              ? 'Sesli Komut / Hızlı Dikte'
+                              : 'Voice Command / Quick Dictation',
+                          onPressed: chatState.isLoading
+                              ? null
+                              : () async {
+                                  final isTr = localeCode == 'tr';
+                                  final voiceCtrl = TextEditingController();
+                                  final result = await showModalBottomSheet<String>(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    useSafeArea: true,
+                                    builder: (sheetCtx) => Padding(
+                                      padding: EdgeInsets.only(
+                                        left: 20,
+                                        right: 20,
+                                        top: 18,
+                                        bottom: MediaQuery.of(sheetCtx)
+                                                .viewInsets
+                                                .bottom +
+                                            24,
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Icon(
+                                                Icons.mic_rounded,
+                                                color: colorScheme.primary,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  isTr
+                                                      ? 'Kibo Sesli Komut'
+                                                      : 'Kibo Voice Command',
+                                                  style: theme
+                                                      .textTheme.titleMedium
+                                                      ?.copyWith(
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ),
+                                              IconButton(
+                                                onPressed: () =>
+                                                    Navigator.of(sheetCtx)
+                                                        .pop(),
+                                                icon: const Icon(
+                                                  Icons.close_rounded,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                          TextField(
+                                            key: const Key(
+                                              'kibo_voice_dictation_field',
+                                            ),
+                                            controller: voiceCtrl,
+                                            autofocus: true,
+                                            textInputAction:
+                                                TextInputAction.send,
+                                            onSubmitted: (v) =>
+                                                Navigator.of(sheetCtx)
+                                                    .pop(v.trim()),
+                                            decoration: InputDecoration(
+                                              hintText: isTr
+                                                  ? 'Klavyedeki mikrofona basıp söyle...'
+                                                  : 'Tap keyboard mic and speak...',
+                                              border:
+                                                  const OutlineInputBorder(),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: [
+                                              for (final cmd in isTr
+                                                  ? const [
+                                                      'Akşam yemeğinde 1 adet kıymalı pide yedim',
+                                                      '4x10 60 kg bench press yaptım',
+                                                      '500 ml su içtim',
+                                                    ]
+                                                  : const [
+                                                      'I ate 200g chicken breast for dinner',
+                                                      '4x10 60 kg bench press',
+                                                      'Drank 500 ml water',
+                                                    ])
+                                                ActionChip(
+                                                  label: Text(cmd),
+                                                  onPressed: () =>
+                                                      Navigator.of(sheetCtx)
+                                                          .pop(cmd),
+                                                ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 12),
+                                          FilledButton.icon(
+                                            onPressed: () =>
+                                                Navigator.of(sheetCtx).pop(
+                                              voiceCtrl.text.trim(),
+                                            ),
+                                            icon: const Icon(Icons.send_rounded),
+                                            label: Text(
+                                              isTr
+                                                  ? 'Kibo\'ya Gönder'
+                                                  : 'Send to Kibo',
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                  if (result != null && result.isNotEmpty) {
+                                    await _submitText(result);
+                                  }
+                                },
+                          icon: const Icon(Icons.mic_none_rounded, size: 20),
+                        ),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: TextField(
                             key: const Key('kibo_message_input'),

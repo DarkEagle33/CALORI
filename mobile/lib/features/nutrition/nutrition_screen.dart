@@ -14,11 +14,13 @@ import '../onboarding/application/onboarding_controller.dart';
 import 'application/custom_daily_targets_controller.dart';
 import 'application/hydration_settings_controller.dart';
 import 'application/image_acquisition_controller.dart';
+import 'application/meal_templates_controller.dart';
 import 'application/nutrition_controller.dart';
 import 'domain/image_acquisition_models.dart';
 import 'domain/nutrition_calculator.dart';
 import 'domain/nutrition_models.dart';
 import 'presentation/ai_photo_analysis_sheet.dart';
+import 'presentation/barcode_scanner_sheet.dart';
 import 'presentation/food_search_sheet.dart';
 import 'presentation/hydration_tracker_sheet.dart';
 
@@ -119,6 +121,54 @@ class NutritionScreen extends ConsumerWidget {
     await analysisFuture;
   }
 
+  String _formatDateDmy(String isoDateKey) {
+    final parts = isoDateKey.split('-');
+    if (parts.length == 3) {
+      return '${parts[2]}.${parts[1]}.${parts[0]}';
+    }
+    return isoDateKey;
+  }
+
+  ({String label, bool isToday}) _resolveRelativeDayLabel(
+    String selectedDateKey, {
+    required bool isDevMode,
+    required String languageCode,
+    required AppLocalizations l10n,
+  }) {
+    final selected = DateTime.tryParse(selectedDateKey);
+    final now = DateTime.now();
+    final today = isDevMode
+        ? DateTime(2026, 3, 19)
+        : DateTime(now.year, now.month, now.day);
+    if (selected == null) {
+      return (label: l10n.nutritionDateToday, isToday: true);
+    }
+    final normalizedSelected =
+        DateTime(selected.year, selected.month, selected.day);
+    final diff = normalizedSelected.difference(today).inDays;
+    final isTr = languageCode == 'tr';
+    if (diff == 0) {
+      return (label: l10n.nutritionDateToday, isToday: true);
+    }
+    if (diff == -1) {
+      return (label: isTr ? 'Dün' : 'Yesterday', isToday: false);
+    }
+    if (diff == 1) {
+      return (label: isTr ? 'Yarın' : 'Tomorrow', isToday: false);
+    }
+    const monthsTr = [
+      'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
+      'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
+    ];
+    const monthsEn = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final mList = isTr ? monthsTr : monthsEn;
+    final shortLabel = '${selected.day} ${mList[selected.month - 1]}';
+    return (label: shortLabel, isToday: false);
+  }
+
   IconData _iconForCategory(MealCategory category) {
     switch (category) {
       case MealCategory.breakfast:
@@ -196,71 +246,108 @@ class NutritionScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
 
-        // Date Selector & Dev Badge Bar
-        Container(
-          key: const ValueKey('nutrition_date_selector_card'),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: tokens?.cardSurface ?? colorScheme.surface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: tokens?.borderOutline ?? colorScheme.outlineVariant,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: tokens?.softShadow ?? Colors.black.withValues(alpha: 0.04),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
+        // Date Selector (DD.MM.YYYY + Synchronized Relative Day Pill)
+        Builder(
+          builder: (context) {
+            final relative = _resolveRelativeDayLabel(
+              state.selectedDateKey,
+              isDevMode: isDevMode,
+              languageCode: languageCode,
+              l10n: l10n,
+            );
+            return Container(
+              key: const ValueKey('nutrition_date_selector_card'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens?.cardSurface ?? colorScheme.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: tokens?.softShadow ??
+                        Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 14,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                key: const ValueKey('nutrition_prev_day_button'),
-                tooltip: l10n.nutritionDatePrevTooltip,
-                onPressed: controller.selectPreviousDay,
-                icon: const Icon(Icons.chevron_left_rounded),
-              ),
-              Expanded(
-                child: Column(
-                  children: [
-                    Text(
-                      state.selectedDateKey,
-                      key: const ValueKey('nutrition_selected_date_text'),
-                      style: theme.textTheme.titleSmall?.copyWith(
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('nutrition_prev_day_button'),
+                    tooltip: l10n.nutritionDatePrevTooltip,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: controller.selectPreviousDay,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          _formatDateDmy(state.selectedDateKey),
+                          key: const ValueKey('nutrition_selected_date_text'),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        if (isDevMode)
+                          Text(
+                            l10n.nutritionDevMockBadge,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 10,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('nutrition_today_button'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: relative.isToday
+                          ? colorScheme.primary.withValues(alpha: 0.12)
+                          : colorScheme.secondary.withValues(alpha: 0.12),
+                      foregroundColor: relative.isToday
+                          ? colorScheme.primary
+                          : colorScheme.secondary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: controller.selectReferenceToday,
+                    child: Text(
+                      relative.isToday
+                          ? relative.label
+                          : '${relative.label} • ${l10n.nutritionDateToday}',
+                      style: theme.textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w800,
+                        color: relative.isToday
+                            ? colorScheme.primary
+                            : colorScheme.secondary,
                       ),
                     ),
-                    if (isDevMode)
-                      Text(
-                        l10n.nutritionDevMockBadge,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 10,
-                        ),
-                      ),
-                  ],
-                ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('nutrition_next_day_button'),
+                    tooltip: l10n.nutritionDateNextTooltip,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: controller.selectNextDay,
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ],
               ),
-              TextButton(
-                key: const ValueKey('nutrition_today_button'),
-                onPressed: controller.selectReferenceToday,
-                child: Text(l10n.nutritionDateToday),
-              ),
-              IconButton(
-                key: const ValueKey('nutrition_next_day_button'),
-                tooltip: l10n.nutritionDateNextTooltip,
-                onPressed: controller.selectNextDay,
-                icon: const Icon(Icons.chevron_right_rounded),
-              ),
-            ],
-          ),
+            );
+          },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
 
-        // Logging Status & Calibration Integrity Card
+        // Logging Status & Calibration Integrity Card (Compact)
         _NutritionLoggingStatusCard(
           summary: summary,
           controller: controller,
@@ -271,40 +358,107 @@ class NutritionScreen extends ConsumerWidget {
           isDevMode: isDevMode,
           languageCode: languageCode,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
 
-        // 1. Daily Meal Overview & Macronutrient Dashboard
+        // 1. Daily Meal Overview & Macronutrient Dashboard (Horizontal, Zero-Cramp Layout)
         PremiumSectionCard(
           leadingIcon: Icons.restaurant_menu_rounded,
           title: l10n.nutritionOverviewTitle,
-          subtitle: l10n.nutritionMealsLoggedCount(
-            summary.categoriesWithEntriesCount,
-          ),
-          trailing: Wrap(
-            spacing: 6,
-            children: [
-              OutlinedButton.icon(
-                key: const ValueKey('nutrition_quick_calorie_button'),
-                onPressed: () => _openFoodSearchSheet(
-                  context,
-                  initialQuickCalorieMode: true,
-                ),
-                icon: const Icon(Icons.local_fire_department_outlined, size: 16),
-                label: Text(
-                  languageCode == 'tr' ? 'Hızlı Kalori' : 'Quick kcal',
-                ),
+          trailing: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: tokens?.mutedSurface ??
+                  colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '${summary.categoriesWithEntriesCount}/4',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: colorScheme.onSurfaceVariant,
               ),
-              FilledButton.icon(
-                key: const ValueKey('nutrition_open_search_button'),
-                onPressed: () => _openFoodSearchSheet(context),
-                icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                label: Text(l10n.nutritionLogFoodAction),
-              ),
-            ],
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Compact full-width 3-button quick actions row (prevents title squishing)
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('nutrition_quick_calorie_button'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 10,
+                        ),
+                      ),
+                      onPressed: () => _openFoodSearchSheet(
+                        context,
+                        initialQuickCalorieMode: true,
+                      ),
+                      icon: const Icon(
+                        Icons.local_fire_department_outlined,
+                        size: 15,
+                      ),
+                      label: Text(
+                        languageCode == 'tr' ? 'Hızlı' : 'Quick',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('nutrition_barcode_button'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 10,
+                        ),
+                      ),
+                      onPressed: () => BarcodeScannerSheet.show(context),
+                      icon: const Icon(
+                        Icons.qr_code_scanner_rounded,
+                        size: 15,
+                      ),
+                      label: Text(
+                        languageCode == 'tr' ? 'Barkod' : 'Barcode',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const ValueKey('nutrition_open_search_button'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 10,
+                        ),
+                      ),
+                      onPressed: () => _openFoodSearchSheet(context),
+                      icon: const Icon(
+                        Icons.add_circle_outline_rounded,
+                        size: 15,
+                      ),
+                      label: Text(
+                        l10n.nutritionLogFoodAction,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               // Calorie intake vs Optional Target
               Container(
                 width: double.infinity,
@@ -432,6 +586,154 @@ class NutritionScreen extends ConsumerWidget {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 12),
+
+        // 1B. Quick Routines Strip (Copy Yesterday + Saved Meal Templates)
+        Builder(
+          builder: (context) {
+            final isTr = languageCode == 'tr';
+            final templates = ref.watch(mealTemplatesProvider);
+            return Container(
+              key: const ValueKey('nutrition_quick_routines_strip'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens?.cardSurface ?? colorScheme.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+                ),
+              ),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    ActionChip(
+                      key: const ValueKey('nutrition_copy_yesterday_chip'),
+                      avatar: Icon(
+                        Icons.copy_all_rounded,
+                        size: 15,
+                        color: colorScheme.primary,
+                      ),
+                      label: Text(
+                        isTr ? 'Dünü Kopyala' : 'Copy Yesterday',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: () async {
+                        final copied = await controller.copyYesterdayMeals();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              copied > 0
+                                  ? (isTr
+                                      ? 'Dünden $copied besin kopyalandı.'
+                                      : 'Copied $copied items from yesterday.')
+                                  : (isTr
+                                      ? 'Düne ait kayıtlı besin bulunamadı.'
+                                      : 'No meals found for yesterday.'),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 6),
+                    if (summary.categoriesWithEntriesCount > 0) ...[
+                      ActionChip(
+                        key: const ValueKey('nutrition_save_template_chip'),
+                        avatar: Icon(
+                          Icons.bookmark_add_outlined,
+                          size: 15,
+                          color: colorScheme.secondary,
+                        ),
+                        label: Text(
+                          isTr ? 'Şablon Kaydet' : 'Save Template',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onPressed: () async {
+                          final nameCtrl = TextEditingController(
+                            text: isTr ? 'Günlük Rutinim' : 'My Routine',
+                          );
+                          final chosen = await showDialog<String>(
+                            context: context,
+                            builder: (dCtx) => AlertDialog(
+                              title: Text(
+                                isTr ? 'Öğün Şablonu Kaydet' : 'Save Meal Template',
+                              ),
+                              content: TextField(
+                                controller: nameCtrl,
+                                autofocus: true,
+                                decoration: InputDecoration(
+                                  labelText: isTr ? 'Şablon Adı' : 'Template Name',
+                                  border: const OutlineInputBorder(),
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(dCtx).pop(),
+                                  child: Text(isTr ? 'Vazgeç' : 'Cancel'),
+                                ),
+                                FilledButton(
+                                  onPressed: () =>
+                                      Navigator.of(dCtx).pop(nameCtrl.text.trim()),
+                                  child: Text(isTr ? 'Kaydet' : 'Save'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (chosen != null && chosen.isNotEmpty) {
+                            await ref
+                                .read(mealTemplatesProvider.notifier)
+                                .saveFromSummary(name: chosen, summary: summary);
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    for (final tpl in templates) ...[
+                      InputChip(
+                        key: ValueKey('nutrition_template_${tpl.id}'),
+                        avatar: const Icon(Icons.bolt_rounded, size: 15),
+                        label: Text(
+                          '${tpl.name} (${tpl.totalCalories.toStringAsFixed(0)} kcal)',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onPressed: () async {
+                          for (final item in tpl.items) {
+                            await controller.addFoodToMeal(
+                              food: item.food,
+                              portionGrams: item.portionGrams,
+                              category: item.category,
+                            );
+                          }
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                isTr
+                                    ? '${tpl.name} eklendi.'
+                                    : 'Applied ${tpl.name}.',
+                              ),
+                            ),
+                          );
+                        },
+                        onDeleted: () => ref
+                            .read(mealTemplatesProvider.notifier)
+                            .deleteTemplate(tpl.id),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 12),
 
@@ -607,11 +909,10 @@ class NutritionScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
 
-        // 3. AI Food Photo Analysis Entry Card
+        // 3. AI Food Photo Analysis Entry Card (Compact, no redundant subtitle)
         PremiumSectionCard(
           leadingIcon: Icons.camera_alt_outlined,
           title: l10n.nutritionAiPhotoCardTitle,
-          subtitle: l10n.nutritionAiPhotoCardSubtitle,
           child: Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -776,16 +1077,13 @@ class NutritionScreen extends ConsumerWidget {
           const SizedBox(height: 12),
         ],
 
-        // 5. Dışarıdan / Kayseri & Restoran Menüsü (Quick Sub-Categories)
+        // 5. Dışarıdan / Kayseri & Restoran Menüsü (Compact, no verbose subtitle)
         PremiumSectionCard(
           key: const ValueKey('nutrition_eating_out_section_card'),
           leadingIcon: Icons.storefront_rounded,
           title: languageCode == 'tr'
-              ? 'Dışarıdan Yenenler (Kayseri & Zincirler)'
-              : 'Eating Out (Kayseri & Chains)',
-          subtitle: languageCode == 'tr'
-              ? 'Döner, pizza, burger, Kayseri mutfağı ve kafe lezzetlerini alt sekmeden hızla ekle'
-              : 'Quickly log doner, pizza, burger, Kayseri classics, and cafe items',
+              ? 'Dışarıdan Yenenler'
+              : 'Eating Out',
           trailing: IconButton(
             key: const ValueKey('open_eating_out_all_button'),
             tooltip: languageCode == 'tr' ? 'Tümünü Gör' : 'View All',
@@ -828,16 +1126,13 @@ class NutritionScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
 
-        // 6. Destekler / Supplementler (Dedicated Top-Level Section)
+        // 6. Destekler / Supplementler (Compact, no verbose subtitle)
         PremiumSectionCard(
           key: const ValueKey('nutrition_supplements_section_card'),
           leadingIcon: Icons.bolt_rounded,
           title: languageCode == 'tr'
               ? 'Destekler & Supplementler'
               : 'Supplements',
-          subtitle: languageCode == 'tr'
-              ? 'Protein tozu, kreatin, vitamin ve sporcu desteklerini buradan hızla ekle'
-              : 'Quickly log protein powder, creatine, vitamins, and sports supplements',
           trailing: IconButton(
             key: const ValueKey('open_supplements_all_button'),
             tooltip: languageCode == 'tr' ? 'Tümünü Gör' : 'View All',
@@ -1105,39 +1400,16 @@ class _NutritionLoggingStatusCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            _statusExplanation(),
-            key: const ValueKey('nutrition_status_explanation_text'),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
+          if (isDevMode) ...[
+            const SizedBox(height: 8),
+            Text(
+              _statusExplanation(),
+              key: const ValueKey('nutrition_status_explanation_text'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          if (!isDevMode)
-            Row(
-              key: const ValueKey('nutrition_auto_midnight_rollover_note'),
-              children: [
-                Icon(
-                  Icons.schedule_rounded,
-                  size: 16,
-                  color: colorScheme.primary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    languageCode == 'tr'
-                        ? 'Gün sonu otomatiktir; saat 00:00\'da telefon takvimiyle yeni güne geçilir.'
-                        : 'Day rollover is automatic; the next day starts at 00:00 synced with your phone clock.',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            )
-          else
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -1202,6 +1474,7 @@ class _NutritionLoggingStatusCard extends StatelessWidget {
                   ),
               ],
             ),
+          ],
         ],
       ),
     );

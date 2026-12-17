@@ -514,9 +514,26 @@ class DeterministicMockKiboProvider(KiboProvider):
         )
 
 
-def get_kibo_provider(settings: Settings | None = None) -> KiboProvider:
-    """Resolve the active KiboProvider with strict fail-closed production safety."""
+def get_kibo_provider(
+    settings: Settings | None = None,
+    *,
+    user_api_key_override: str | None = None,
+) -> KiboProvider:
+    """Resolve the active KiboProvider with strict fail-closed production safety and optional BYOK key."""
     cfg = settings or get_settings()
+    override_key = (user_api_key_override or "").strip()
+    if override_key:
+        from app.services.kibo.gemini_provider import GeminiKiboProvider
+
+        return GeminiKiboProvider(
+            api_key=override_key,
+            model_name=getattr(cfg, "KIBO_GEMINI_MODEL", "gemini-3.8-flash"),
+            base_url=getattr(cfg, "GEMINI_API_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
+            timeout_seconds=getattr(cfg, "KIBO_REQUEST_TIMEOUT_SECONDS", 30.0),
+            max_output_tokens=getattr(cfg, "KIBO_MAX_OUTPUT_TOKENS", 512),
+            live_calls_enabled=True,
+        )
+
     is_production = cfg.APP_ENV.lower() == "production"
     provider_name = getattr(cfg, "KIBO_PROVIDER", "mock").lower().strip()
 
@@ -536,7 +553,7 @@ def get_kibo_provider(settings: Settings | None = None) -> KiboProvider:
 
         return GeminiKiboProvider(
             api_key=api_key,
-            model_name=getattr(cfg, "KIBO_GEMINI_MODEL", "gemini-2.5-flash-lite"),
+            model_name=getattr(cfg, "KIBO_GEMINI_MODEL", "gemini-3.8-flash"),
             base_url=getattr(cfg, "GEMINI_API_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
             timeout_seconds=getattr(cfg, "KIBO_REQUEST_TIMEOUT_SECONDS", 20.0),
             max_output_tokens=getattr(cfg, "KIBO_MAX_OUTPUT_TOKENS", 512),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../features/auth/application/auth_controller.dart';
+import '../../features/profile/application/user_api_key_controller.dart';
 import '../config/app_config.dart';
 import '../config/app_environment_config.dart';
 import 'api_exceptions.dart';
@@ -101,6 +102,7 @@ final caloriApiClientProvider = Provider<CaloriApiClient>((ref) {
     config: config,
     httpClient: client,
     tokenProvider: tokenProvider,
+    userAiApiKeyProvider: UserApiKeyStorage.loadKey,
   );
 });
 

@@ -312,6 +312,34 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
     );
   }
 
+  /// Copies all confirmed meal items from the previous calendar day into the
+  /// currently selected day. Returns the number of items copied.
+  Future<int> copyYesterdayMeals() async {
+    final current = DateTime.tryParse(state.selectedDateKey);
+    if (current == null) return 0;
+    final yesterday = current.subtract(const Duration(days: 1));
+    final prevKey =
+        '${yesterday.year.toString().padLeft(4, '0')}-${yesterday.month.toString().padLeft(2, '0')}-${yesterday.day.toString().padLeft(2, '0')}';
+
+    try {
+      final prevSummary = await _nutritionRepository.getDailySummary(prevKey);
+      var copiedCount = 0;
+      for (final meal in prevSummary.orderedMeals) {
+        for (final item in meal.confirmedItems) {
+          final ok = await addFoodToMeal(
+            food: item.food,
+            portionGrams: item.portionGrams,
+            category: meal.category,
+          );
+          if (ok) copiedCount += 1;
+        }
+      }
+      return copiedCount;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<bool> updateMealItem({
     required String itemId,
     required double newPortionGrams,

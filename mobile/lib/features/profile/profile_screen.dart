@@ -15,17 +15,20 @@ import '../../core/routing/app_router.dart';
 import '../../core/theme/calori_theme_palette.dart';
 import '../../core/theme/theme_persistence.dart';
 import '../../core/widgets/premium_section_card.dart';
+import '../activity/application/activity_controller.dart';
+import '../activity/application/health_sync_controller.dart';
+import '../activity/domain/activity_models.dart';
 import '../analytics/application/analytics_controller.dart';
 import '../auth/application/auth_controller.dart';
 import '../companion/application/companion_controller.dart';
 import '../companion/domain/companion_models.dart';
-import '../companion/presentation/kibo_companion_banner.dart';
+import '../companion/presentation/kibo_weekly_report_sheet.dart';
 import '../nutrition/application/custom_daily_targets_controller.dart';
 import '../nutrition/domain/nutrition_calculator.dart';
 import '../nutrition/presentation/custom_daily_targets_sheet.dart';
 import '../onboarding/application/onboarding_controller.dart';
-import '../onboarding/domain/onboarding_models.dart';
 import 'application/profile_settings_controller.dart';
+import 'application/user_api_key_controller.dart';
 import 'domain/profile_settings_models.dart';
 import 'presentation/ai_provider_settings_sheet.dart';
 import 'presentation/body_measurements_edit_sheet.dart';
@@ -164,9 +167,6 @@ class ProfileScreen extends ConsumerWidget {
 
     final referenceYear = isDevMode ? 2026 : DateTime.now().year;
     final birthYear = completedRecord?.userProfile.birthYear;
-    final ageText = birthYear != null
-        ? l10n.profileAgeYearsValue(referenceYear - birthYear, birthYear)
-        : l10n.onboardingNotProvided;
 
     final formattedHeight = completedRecord != null
         ? UnitConverter.formatHeight(
@@ -177,31 +177,54 @@ class ProfileScreen extends ConsumerWidget {
 
     final body = completedRecord?.bodyMeasurements;
     final goals = completedRecord?.fitnessGoalPreferences;
+    final isTr = Localizations.localeOf(context).languageCode == 'tr';
+    final tokens = theme.extension<CaloriThemeTokens>();
+    final userKeyState = ref.watch(userApiKeyProvider);
+    final healthSyncState = ref.watch(healthSyncProvider);
+
+    final autoTargets = DailyNutritionTargetCalculator.calculateFromProfile(
+      record: completedRecord,
+      latestWeightKg: latestValidWeightKg,
+    );
+    final effectiveTargets =
+        customTargetsState.resolveEffectiveTargets(autoTargets);
+
+    Future<void> openTargetsSheet() async {
+      final saved = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => CustomDailyTargetsSheet(
+          autoCalculatedTargets: autoTargets,
+        ),
+      );
+      if (saved == true && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.profileSaveSuccessMsg)),
+        );
+      }
+    }
 
     return ListView(
       key: const PageStorageKey<String>('shell_tab_profile'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
-        const KiboCompanionBanner(
-          screenContext: KiboCompanionContext.profile,
-        ),
-        const SizedBox(height: 12),
-
-        // 1. Profile Dashboard & Completion Indicator
-        PremiumSectionCard(
-          leadingIcon: Icons.person_outline_rounded,
-          title: summaryTitle,
-          subtitle: summarySubtitle,
-          trailing: IconButton(
-            key: const Key('profile_edit_personal_info_button'),
-            tooltip: l10n.profileEditPersonalInfoAction,
-            onPressed: completedRecord != null
-                ? () => _openPersonalInfoEditor(context, l10n)
-                : null,
-            icon: Icon(
-              Icons.edit_outlined,
-              color: colorScheme.primary,
+        // 1. Compact Profile Hero Card (Avatar Ring + Key Stats + Edit)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: tokens?.cardSurface ?? colorScheme.surface,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: tokens?.borderOutline ?? colorScheme.outlineVariant,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: tokens?.softShadow ?? Colors.black.withValues(alpha: 0.04),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,8 +235,8 @@ class ProfileScreen extends ConsumerWidget {
                     progress: completion.completionRatio,
                     color: colorScheme.primary,
                     trackColor: colorScheme.surfaceContainerHighest,
-                    size: 56,
-                    strokeWidth: 6,
+                    size: 54,
+                    strokeWidth: 5.5,
                     child: Text(
                       '${completion.completionPercentage}%',
                       style: theme.textTheme.labelMedium?.copyWith(
@@ -222,20 +245,26 @@ class ProfileScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          l10n.profileCompletionLabel(
-                            completion.completionPercentage,
-                            completion.filledFieldsCount,
-                            completion.totalFieldsCount,
+                          summaryTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
                           ),
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: colorScheme.primary,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          currentUser?.email ?? summarySubtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -244,7 +273,7 @@ class ProfileScreen extends ConsumerWidget {
                           child: LinearProgressIndicator(
                             key: const Key('profile_completion_progress_bar'),
                             value: completion.completionRatio,
-                            minHeight: 7,
+                            minHeight: 5,
                             backgroundColor:
                                 colorScheme.surfaceContainerHighest,
                           ),
@@ -252,332 +281,284 @@ class ProfileScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  IconButton(
+                    key: const Key('profile_edit_personal_info_button'),
+                    tooltip: l10n.profileEditPersonalInfoAction,
+                    onPressed: completedRecord != null
+                        ? () => _openPersonalInfoEditor(context, l10n)
+                        : null,
+                    icon: Icon(
+                      Icons.edit_outlined,
+                      color: colorScheme.primary,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
-              _ProfileKeyValueRow(
-                label: l10n.profileEmailLabel,
-                value: currentUser?.email ?? l10n.profileEmailUnavailable,
+              Row(
+                children: [
+                  Expanded(
+                    child: _CompactProfileStatPill(
+                      label: l10n.profileLabelWeight,
+                      value: formattedCurrentWeight,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _CompactProfileStatPill(
+                      label: l10n.profileLabelHeight,
+                      value: formattedHeight,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _CompactProfileStatPill(
+                      label: l10n.profileAgeLabel,
+                      value: birthYear != null
+                          ? '${referenceYear - birthYear}'
+                          : '—',
+                    ),
+                  ),
+                ],
               ),
-              _ProfileKeyValueRow(
-                label: l10n.profileAgeLabel,
-                value: ageText,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelHeight,
-                value: formattedHeight,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelWeight,
-                value: formattedCurrentWeight,
-              ),
-              if (completedRecord != null) ...[
-                _ProfileKeyValueRow(
-                  label: l10n.profileLabelGoal,
-                  value: completedRecord.fitnessGoalPreferences.primaryGoal
-                      .localizedTitle(l10n),
-                ),
-                _ProfileKeyValueRow(
-                  label: l10n.profileLabelActivity,
-                  value: completedRecord.activityLevel?.localizedTitle(l10n) ??
-                      completedRecord.activityProfile.lifestyleActivityLevel
-                          .localizedTitle(l10n),
-                ),
-              ],
             ],
           ),
         ),
         const SizedBox(height: 12),
 
-        // 2. Goals Management Section
-        PremiumSectionCard(
-          key: const Key('profile_goals_measurements_entry'),
-          leadingIcon: Icons.flag_outlined,
-          title: l10n.profileGoalsSectionTitle,
-          subtitle: l10n.profileGoalsSectionSubtitle,
-          onTap: completedRecord != null
-              ? () => _openGoalsEditor(context, l10n)
-              : null,
-          trailing: TextButton.icon(
-            key: const Key('profile_edit_goals_button'),
-            onPressed: completedRecord != null
-                ? () => _openGoalsEditor(context, l10n)
-                : null,
-            icon: const Icon(Icons.tune_rounded, size: 18),
-            label: Text(l10n.profileEditGoalsAction),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelGoal,
+        // 2. Compact 2x2 Bento Grid (Targets, Goals, Measurements, Personal API Key)
+        Row(
+          children: [
+            Expanded(
+              child: _ProfileBentoCard(
+                cardKey: const Key('profile_daily_targets_card'),
+                buttonKey: const Key('profile_edit_daily_targets_button'),
+                icon: Icons.local_fire_department_outlined,
+                title: isTr ? 'Günlük Hedef' : 'Daily Target',
+                value: effectiveTargets != null
+                    ? '${effectiveTargets.caloriesKcal.toStringAsFixed(0)} kcal'
+                    : l10n.onboardingNotProvided,
+                badge: effectiveTargets != null
+                    ? '${effectiveTargets.proteinGrams.toStringAsFixed(0)}P • ${effectiveTargets.carbsGrams.toStringAsFixed(0)}K • ${effectiveTargets.fatGrams.toStringAsFixed(0)}Y'
+                    : (isTr ? 'Düzenle' : 'Edit'),
+                onTap: openTargetsSheet,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _ProfileBentoCard(
+                cardKey: const Key('profile_goals_measurements_entry'),
+                buttonKey: const Key('profile_edit_goals_button'),
+                icon: Icons.flag_outlined,
+                title: l10n.profileGoalsSectionTitle,
                 value: goals != null
                     ? goals.primaryGoal.localizedTitle(l10n)
                     : l10n.onboardingNotProvided,
+                badge: goals?.targetWeightKg != null
+                    ? '${isTr ? 'Hedef' : 'Goal'}: ${UnitConverter.formatWeight(goals!.targetWeightKg!, unitSystem)}'
+                    : l10n.profileEditGoalsAction,
+                onTap: completedRecord != null
+                    ? () => _openGoalsEditor(context, l10n)
+                    : null,
               ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelTargetWeight,
-                value: goals?.targetWeightKg != null
-                    ? UnitConverter.formatWeight(
-                        goals!.targetWeightKg!,
-                        unitSystem,
-                      )
-                    : l10n.onboardingNotProvided,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.onboardingPaceLabel,
-                value: goals != null
-                    ? goals.preferredPace.localizedTitle(l10n)
-                    : l10n.onboardingNotProvided,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelTargetDate,
-                value: goals?.targetDateIso ?? l10n.onboardingNotProvided,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelActivity,
-                value: completedRecord != null
-                    ? (completedRecord.activityLevel?.localizedTitle(l10n) ??
-                        completedRecord.activityProfile.lifestyleActivityLevel
-                            .localizedTitle(l10n))
-                    : l10n.onboardingNotProvided,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.onboardingEnergyMethodLabel,
-                value: completedRecord != null
-                    ? (completedRecord.userProfile.energyEstimationMethod ==
-                            EnergyEstimationMethod.weightBased
-                        ? l10n.onboardingMethodWeightBased
-                        : l10n.onboardingMethodLeanMass)
-                    : l10n.onboardingNotProvided,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                l10n.profileGoalTargetChangeNotice,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 11.5,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
-
-        // 2B. Custom Daily Calorie & Macro Target Section
-        Builder(
-          builder: (context) {
-            final isTr = Localizations.localeOf(context).languageCode == 'tr';
-            final autoTargets = DailyNutritionTargetCalculator.calculateFromProfile(
-              record: completedRecord,
-              latestWeightKg: latestValidWeightKg,
-            );
-            final effectiveTargets =
-                customTargetsState.resolveEffectiveTargets(autoTargets);
-            Future<void> openTargetsSheet() async {
-              final saved = await showModalBottomSheet<bool>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                builder: (_) => CustomDailyTargetsSheet(
-                  autoCalculatedTargets: autoTargets,
-                ),
-              );
-              if (saved == true && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(l10n.profileSaveSuccessMsg)),
-                );
-              }
-            }
-
-            return PremiumSectionCard(
-              key: const Key('profile_daily_targets_card'),
-              leadingIcon: Icons.local_fire_department_outlined,
-              title: isTr
-                  ? 'Günlük Kalori & Makro Hedefi'
-                  : 'Daily Calorie & Macro Target',
-              subtitle: customTargetsState.hasValidCustomValues
-                  ? (isTr
-                      ? 'Özel manuel hedef aktif'
-                      : 'Custom manual target active')
-                  : (isTr
-                      ? 'Profiline göre otomatik hesaplanıyor'
-                      : 'Calculated automatically from your profile'),
-              onTap: openTargetsSheet,
-              trailing: TextButton.icon(
-                key: const Key('profile_edit_daily_targets_button'),
-                onPressed: openTargetsSheet,
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: Text(isTr ? 'Düzenle' : 'Edit'),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _ProfileKeyValueRow(
-                    label: isTr ? 'Günlük Kalori' : 'Daily Calories',
-                    value: effectiveTargets != null
-                        ? '${effectiveTargets.caloriesKcal.toStringAsFixed(0)} kcal'
-                        : l10n.onboardingNotProvided,
-                  ),
-                  _ProfileKeyValueRow(
-                    label: isTr ? 'Makrolar (P / K / Y)' : 'Macros (P / C / F)',
-                    value: effectiveTargets != null
-                        ? '${effectiveTargets.proteinGrams.toStringAsFixed(0)}g / '
-                            '${effectiveTargets.carbsGrams.toStringAsFixed(0)}g / '
-                            '${effectiveTargets.fatGrams.toStringAsFixed(0)}g'
-                        : l10n.onboardingNotProvided,
-                  ),
-                  _ProfileKeyValueRow(
-                    label: isTr ? 'Ekstra Spor / Halı Saha' : 'Extra Activity Day',
-                    value: customTargetsState.isActiveDayBoost
-                        ? (isTr ? 'Açık (+200 kcal)' : 'On (+200 kcal)')
-                        : (isTr ? 'Kapalı (Normal Gün)' : 'Off (Normal Day)'),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-
-        // 3. Dedicated Body Measurements Section
-        PremiumSectionCard(
-          leadingIcon: Icons.straighten_rounded,
-          title: l10n.profileMeasurementsSectionTitle,
-          subtitle: l10n.profileMeasurementsSectionSubtitle,
-          trailing: TextButton.icon(
-            key: const Key('profile_edit_measurements_button'),
-            onPressed: completedRecord != null
-                ? () => _openMeasurementsEditor(context, l10n)
-                : null,
-            icon: const Icon(Icons.edit_note_rounded, size: 18),
-            label: Text(l10n.profileEditMeasurementsAction),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelWeight,
-                value: formattedCurrentWeight,
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  l10n.profileLatestWeightSourceNote,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.primary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelHeight,
-                value: formattedHeight,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelWaist,
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _ProfileBentoCard(
+                buttonKey: const Key('profile_edit_measurements_button'),
+                icon: Icons.straighten_rounded,
+                title: l10n.profileMeasurementsSectionTitle,
                 value: body?.waistCm != null
-                    ? UnitConverter.formatCircumference(
-                        body!.waistCm!,
-                        unitSystem,
-                      )
-                    : l10n.onboardingNotProvided,
+                    ? '${l10n.profileLabelWaist}: ${UnitConverter.formatCircumference(body!.waistCm!, unitSystem)}'
+                    : formattedCurrentWeight,
+                badge: body?.bodyFatPercentage != null
+                    ? '${l10n.profileLabelBodyFat}: ${body!.bodyFatPercentage!.toStringAsFixed(1)}%'
+                    : l10n.profileEditMeasurementsAction,
+                onTap: completedRecord != null
+                    ? () => _openMeasurementsEditor(context, l10n)
+                    : null,
               ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelHip,
-                value: body?.hipCm != null
-                    ? UnitConverter.formatCircumference(
-                        body!.hipCm!,
-                        unitSystem,
-                      )
-                    : l10n.onboardingNotProvided,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _ProfileBentoCard(
+                buttonKey: const Key('profile_ai_provider_config_button'),
+                icon: Icons.vpn_key_outlined,
+                title: isTr ? 'API Anahtarı' : 'API Key',
+                value: userKeyState.hasCustomKey
+                    ? (isTr ? 'Kişisel Aktif' : 'Personal Key')
+                    : settingsState.aiProviderSettings.selectedProvider
+                        .localizedTitle(l10n),
+                badge: userKeyState.hasCustomKey
+                    ? userKeyState.maskedKey
+                    : (isTr ? 'Kendi Key\'ini Ekle' : 'Add Own Key'),
+                accentColor: userKeyState.hasCustomKey
+                    ? colorScheme.secondary
+                    : colorScheme.primary,
+                onTap: () => _openAiProviderSheet(context, l10n),
               ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelNeck,
-                value: body?.neckCm != null
-                    ? UnitConverter.formatCircumference(
-                        body!.neckCm!,
-                        unitSystem,
-                      )
-                    : l10n.onboardingNotProvided,
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _ProfileBentoCard(
+                buttonKey: const Key('profile_health_sync_button'),
+                icon: Icons.favorite_border_rounded,
+                title: isTr ? 'Sağlık Bağlantısı' : 'Health Sync',
+                value: healthSyncState.platformSourceName,
+                badge: healthSyncState.isConnected
+                    ? (healthSyncState.syncedStepsToday > 0
+                        ? '${healthSyncState.syncedStepsToday} ${isTr ? 'adım' : 'steps'}'
+                        : (isTr ? 'Bağlı • Senkronize et' : 'Connected • Sync'))
+                    : (isTr ? 'Bağlan' : 'Connect'),
+                accentColor: healthSyncState.isConnected
+                    ? colorScheme.secondary
+                    : colorScheme.primary,
+                onTap: () async {
+                  if (!healthSyncState.isConnected) {
+                    await ref
+                        .read(healthSyncProvider.notifier)
+                        .toggleConnection();
+                  }
+                  if (!context.mounted) return;
+                  final stepsCtrl = TextEditingController(
+                    text: healthSyncState.syncedStepsToday > 0
+                        ? '${healthSyncState.syncedStepsToday}'
+                        : '8000',
+                  );
+                  final synced = await showDialog<int>(
+                    context: context,
+                    builder: (dCtx) => AlertDialog(
+                      title: Text(healthSyncState.platformSourceName),
+                      content: TextField(
+                        controller: stepsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: isTr
+                              ? 'Bugünkü Adım Sayısı'
+                              : 'Today\'s Steps',
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(dCtx).pop(),
+                          child: Text(isTr ? 'Kapat' : 'Close'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.of(dCtx).pop(
+                            int.tryParse(stepsCtrl.text.trim()),
+                          ),
+                          child: Text(isTr ? 'Senkronize Et' : 'Sync'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (synced != null && synced > 0) {
+                    await ref
+                        .read(healthSyncProvider.notifier)
+                        .recordSyncedSteps(synced);
+                    final mins = (synced / 100).round().clamp(5, 180);
+                    await ref
+                        .read(activityControllerProvider.notifier)
+                        .createActivity(
+                          category: ActivityCategory.walking,
+                          activityLabel:
+                              '${healthSyncState.platformSourceName} ($synced)',
+                          durationMinutes: mins,
+                        );
+                  }
+                },
               ),
-              _ProfileKeyValueRow(
-                label: l10n.profileLabelBodyFat,
-                value: body?.bodyFatPercentage != null
-                    ? '${body!.bodyFatPercentage!.toStringAsFixed(1)} %'
-                    : l10n.onboardingNotProvided,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _ProfileBentoCard(
+                buttonKey: const Key('profile_weekly_report_button'),
+                icon: Icons.insights_rounded,
+                title: isTr ? 'Haftalık Rapor' : 'Weekly Report',
+                value: isTr ? 'Kibo Özeti' : 'Kibo Digest',
+                badge: isTr ? 'Skoru Gör' : 'View Score',
+                accentColor: colorScheme.primary,
+                onTap: () => KiboWeeklyReportSheet.show(context),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
 
-        // 4. Appearance Settings (4 Theme Palettes + Live Language Selection)
+        // 3. Appearance, Language & Units (Compact Single Card)
         PremiumSectionCard(
           leadingIcon: Icons.palette_outlined,
-          title: l10n.profileThemeEntry,
-          subtitle: l10n.profileThemeEntrySubtitle,
+          title: isTr ? 'Görünüm, Dil & Birim' : 'Appearance, Language & Units',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final palette in CaloriThemePalette.values) ...[
-                _ThemePaletteOptionTile(
-                  palette: palette,
-                  label: palette.localizedName(l10n),
-                  isSelected: activePalette == palette,
-                  onTap: () => paletteController.selectPalette(palette),
-                ),
-                if (palette != CaloriThemePalette.values.last)
-                  const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 16),
-              const Divider(),
-              const SizedBox(height: 10),
-              Text(
-                l10n.profileLanguageTitle,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                l10n.profileLanguageSubtitle,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 10),
+              // Compact 4-palette horizontal swatch row
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final lang in SupportedAppLanguage.values)
+                  for (final palette in CaloriThemePalette.values)
                     ChoiceChip(
-                      key: ValueKey('profile_language_${lang.languageCode}'),
-                      label: Text(lang.localizedLabel(l10n)),
-                      selected: settingsState.language == lang,
+                      key: ValueKey('theme_option_${palette.storageKey}'),
+                      avatar: CircleAvatar(
+                        radius: 7,
+                        backgroundColor: CaloriPaletteSpec.of(palette).primary,
+                      ),
+                      label: Text(
+                        palette.localizedName(l10n),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      selected: activePalette == palette,
                       onSelected: (_) =>
-                          settingsController.selectLanguage(lang),
+                          paletteController.selectPalette(palette),
                     ),
                 ],
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // 5. Measurement Unit Preferences (Metric vs Imperial)
-        PremiumSectionCard(
-          leadingIcon: Icons.scale_outlined,
-          title: l10n.profileUnitsSectionTitle,
-          subtitle: l10n.profileUnitsSectionSubtitle,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+              const SizedBox(height: 10),
+              const Divider(height: 1),
+              const SizedBox(height: 8),
+              Text(
+                l10n.profileLanguageTitle,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final lang in SupportedAppLanguage.values)
+                          ChoiceChip(
+                            key: ValueKey('profile_language_${lang.languageCode}'),
+                            label: Text(lang.localizedLabel(l10n)),
+                            selected: settingsState.language == lang,
+                            onSelected: (_) =>
+                                settingsController.selectLanguage(lang),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   for (final unit in MeasurementUnitSystem.values)
                     ChoiceChip(
@@ -589,24 +570,15 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                l10n.profileUnitsCanonicalNote,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 11.5,
-                ),
-              ),
             ],
           ),
         ),
         const SizedBox(height: 12),
 
-        // 6. Notification Preferences (Storage & UI Only)
+        // 4. Compact Notifications Card (No verbose architecture note)
         PremiumSectionCard(
           leadingIcon: Icons.notifications_outlined,
           title: l10n.profileNotificationsSectionTitle,
-          subtitle: l10n.profileNotificationsSectionSubtitle,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -673,31 +645,15 @@ class ProfileScreen extends ConsumerWidget {
                       ),
                     ),
               ),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  l10n.profileNotificationsArchitectureNote,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontSize: 11.5,
-                  ),
-                ),
-              ),
             ],
           ),
         ),
         const SizedBox(height: 12),
 
-        // 7. Kibo Companion Preferences (Integrated with KiboCompanionController)
+        // 5. Compact Kibo Preferences (No debug state preview chips)
         PremiumSectionCard(
           leadingIcon: Icons.pets_outlined,
           title: l10n.profileKiboPreferencesTitle,
-          subtitle: l10n.profileKiboPreferencesSubtitle,
           trailing: Switch(
             key: const Key('profile_kibo_bubble_switch'),
             value: companionState.isBubbleVisible,
@@ -707,16 +663,28 @@ class ProfileScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                l10n.profileKiboFrequencyLabel,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final p in KiboCommunicationPersonality.values)
+                    ChoiceChip(
+                      key: ValueKey('profile_kibo_personality_${p.storageKey}'),
+                      label: Text(p.localizedLabel(l10n)),
+                      selected: settingsState.kiboPreferences.personality == p,
+                      onSelected: (_) =>
+                          settingsController.updateKiboPreferences(
+                            settingsState.kiboPreferences.copyWith(
+                              personality: p,
+                            ),
+                          ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   for (final freq in KiboInteractionFrequency.values)
                     ChoiceChip(
@@ -734,168 +702,34 @@ class ProfileScreen extends ConsumerWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Text(
-                l10n.profileKiboPersonalityLabel,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final p in KiboCommunicationPersonality.values)
-                    ChoiceChip(
-                      key: ValueKey('profile_kibo_personality_${p.storageKey}'),
-                      label: Text(p.localizedLabel(l10n)),
-                      selected: settingsState.kiboPreferences.personality == p,
-                      onSelected: (_) =>
-                          settingsController.updateKiboPreferences(
-                            settingsState.kiboPreferences.copyWith(
-                              personality: p,
-                            ),
-                          ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.profileKiboProactiveLabel,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          l10n.profileKiboProactiveSubtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Switch(
-                    key: const Key('profile_kibo_proactive_switch'),
-                    value:
-                        settingsState.kiboPreferences.proactiveReactionsEnabled,
-                    activeTrackColor: colorScheme.primary,
-                    onChanged: (enabled) =>
-                        settingsController.updateKiboPreferences(
-                          settingsState.kiboPreferences.copyWith(
-                            proactiveReactionsEnabled: enabled,
-                          ),
-                        ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              const Divider(),
-              const SizedBox(height: 6),
-              Text(
-                l10n.profileKiboStatePreviewLabel,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final animState in KiboAnimationState.values)
-                    ChoiceChip(
-                      key: ValueKey(
-                        'profile_kibo_state_${animState.stateMachineKey}',
+              _NotificationPreferenceRow(
+                switchKey: const Key('profile_kibo_proactive_switch'),
+                label: l10n.profileKiboProactiveLabel,
+                value: settingsState.kiboPreferences.proactiveReactionsEnabled,
+                onChanged: (enabled) =>
+                    settingsController.updateKiboPreferences(
+                      settingsState.kiboPreferences.copyWith(
+                        proactiveReactionsEnabled: enabled,
                       ),
-                      label: Text(animState.stateMachineKey),
-                      selected: companionState.animationState == animState,
-                      onSelected: (_) =>
-                          companionController.setAnimationState(animState),
                     ),
-                ],
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
 
-        // 8. AI Provider Settings — Architecture Only
-        PremiumSectionCard(
-          leadingIcon: Icons.psychology_outlined,
-          title: l10n.profileAiProviderEntry,
-          subtitle: l10n.profileAiProviderEntrySubtitle,
-          onTap: () => _openAiProviderSheet(context, l10n),
-          trailing: TextButton(
-            key: const Key('profile_ai_provider_config_button'),
-            onPressed: () => _openAiProviderSheet(context, l10n),
-            child: Text(l10n.profileAiProviderConfigAction),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ProfileKeyValueRow(
-                label: l10n.profileAiProviderEntry,
-                value: settingsState.aiProviderSettings.selectedProvider
-                    .localizedTitle(l10n),
-              ),
-              _ProfileKeyValueRow(
-                label: 'Status',
-                value: l10n.profileAiProviderStatusDisconnected,
-              ),
-              if (settingsState.aiProviderSettings.customEndpointHint != null)
-                _ProfileKeyValueRow(
-                  label: l10n.profileAiProviderEndpointLabel,
-                  value: settingsState.aiProviderSettings.customEndpointHint!,
-                ),
-              const SizedBox(height: 6),
-              Text(
-                l10n.profileAiProviderBackendNote,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 11.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // 9. Account & Privacy Section
+        // 6. Account & Privacy (Compact)
         PremiumSectionCard(
           leadingIcon: Icons.shield_outlined,
           title: l10n.profileAccountPrivacyTitle,
-          subtitle: l10n.profileAccountPrivacySubtitle,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ProfileKeyValueRow(
-                label: l10n.profileEmailLabel,
-                value: currentUser?.email ?? l10n.profileEmailUnavailable,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.profileAccountUserIdLabel,
-                value: currentUser?.id ?? l10n.profileEmailUnavailable,
-              ),
-              _ProfileKeyValueRow(
-                label: l10n.profileAccountModeLabel,
-                value: (currentUser?.isDevelopmentMockUser ?? false)
-                    ? l10n.profileAccountModeDevMock
-                    : l10n.profileAccountModeProduction,
-              ),
-              const SizedBox(height: 8),
               _NotificationPreferenceRow(
                 switchKey: const Key('profile_ai_vision_consent_switch'),
-                label: l10n.localeName == 'tr'
-                    ? 'AI Yemek Tanıma Açık Rızası (KVKK)'
-                    : 'AI Food Recognition Consent (KVKK)',
+                label: isTr
+                    ? 'AI Yemek Tanıma İzni (KVKK)'
+                    : 'AI Food Recognition Consent',
                 value: settingsState.aiProviderSettings.aiVisionConsentGranted,
                 onChanged: (granted) async {
                   final nextAi = settingsState.aiProviderSettings.copyWith(
@@ -909,23 +743,7 @@ class ProfileScreen extends ConsumerWidget {
                       .updateAiProviderSettings(nextAi);
                 },
               ),
-              Text(
-                l10n.localeName == 'tr'
-                    ? 'Yalnızca onay verdiğinizde, EXIF verisi temizlenmiş yemek fotoğrafları analiz için gönderilir. İstediğiniz zaman geri alabilirsiniz.'
-                    : 'Only when enabled are EXIF-stripped meal photos processed for AI draft recognition. You may withdraw consent at any time.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 11.5,
-                ),
-              ),
               const SizedBox(height: 8),
-              Text(
-                l10n.profilePrivacySummaryText,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 12),
               OutlinedButton.icon(
                 key: const Key('profile_data_export_button'),
                 onPressed: () async {
@@ -1183,8 +1001,8 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
-class _ProfileKeyValueRow extends StatelessWidget {
-  const _ProfileKeyValueRow({
+class _CompactProfileStatPill extends StatelessWidget {
+  const _CompactProfileStatPill({
     required this.label,
     required this.value,
   });
@@ -1196,34 +1014,145 @@ class _ProfileKeyValueRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens?.mutedSurface ?? colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
         children: [
-          Expanded(
-            flex: 5,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontSize: 10.5,
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 6,
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.w700,
-              ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ProfileBentoCard extends StatelessWidget {
+  const _ProfileBentoCard({
+    this.cardKey,
+    this.buttonKey,
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.badge,
+    this.accentColor,
+    this.onTap,
+  });
+
+  final Key? cardKey;
+  final Key? buttonKey;
+  final IconData icon;
+  final String title;
+  final String value;
+  final String badge;
+  final Color? accentColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+    final accent = accentColor ?? colorScheme.primary;
+
+    return Container(
+      key: cardKey,
+      decoration: BoxDecoration(
+        color: tokens?.cardSurface ?? colorScheme.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: tokens?.softShadow ?? Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: InkWell(
+        key: buttonKey,
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(icon, size: 17, color: accent),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                badge,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: accent,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 10.5,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1266,87 +1195,6 @@ class _NotificationPreferenceRow extends StatelessWidget {
             onChanged: onChanged,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ThemePaletteOptionTile extends StatelessWidget {
-  const _ThemePaletteOptionTile({
-    required this.palette,
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  final CaloriThemePalette palette;
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final spec = CaloriPaletteSpec.of(palette);
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return InkWell(
-      key: ValueKey('theme_option_${palette.storageKey}'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? colorScheme.primaryContainer.withValues(alpha: 0.55)
-              : spec.mutedSurface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? colorScheme.primary : spec.borderOutline,
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                color: spec.primary,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(
-                color: spec.tertiary,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-            ),
-            Icon(
-              isSelected
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_off_rounded,
-              color: isSelected
-                  ? colorScheme.primary
-                  : colorScheme.onSurfaceVariant,
-              size: 20,
-            ),
-          ],
-        ),
       ),
     );
   }

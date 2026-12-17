@@ -15,6 +15,7 @@ import 'domain/workout_models.dart';
 import 'domain/workout_program_models.dart';
 import 'presentation/custom_program_builder_sheet.dart';
 import 'presentation/exercise_catalog_sheet.dart';
+import 'presentation/muscle_recovery_card.dart';
 import 'presentation/workout_history_detail_sheet.dart';
 import 'presentation/workout_logger_sheet.dart';
 import 'presentation/workout_tools_sheet.dart';
@@ -322,14 +323,19 @@ class WorkoutScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
 
-        // 1B. Training Programs & Templates (Built-in + Custom Builder)
+        // 1A. 72h Muscle Recovery Heatmap
+        MuscleRecoveryHeatmapCard(
+          completedSessions: state.completedSessions,
+          activeSession: state.activeSession,
+          languageCode: languageCode,
+        ),
+        const SizedBox(height: 12),
+
+        // 1B. Training Programs & Templates (Compact, no verbose subtitle)
         PremiumSectionCard(
           key: const ValueKey('workout_programs_section_card'),
           leadingIcon: Icons.view_agenda_outlined,
           title: isTr ? 'Programlarım & Şablonlar' : 'Programs & Templates',
-          subtitle: isTr
-              ? '3G Full Body, 5×5, Upper/Lower, PPL veya kendi programın'
-              : '3D Full Body, 5×5, Upper/Lower, PPL, or your custom routine',
           trailing: TextButton.icon(
             key: const ValueKey('workout_create_custom_program_button'),
             onPressed: () => _openCustomProgramBuilder(context),

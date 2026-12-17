@@ -32,6 +32,7 @@ class CaloriApiClient {
     required this.config,
     http.Client? httpClient,
     this.tokenProvider,
+    this.userAiApiKeyProvider,
     this.maxColdStartRetries = 2,
     Duration? retryBaseDelay,
   })  : _httpClient = httpClient ?? http.Client(),
@@ -43,6 +44,7 @@ class CaloriApiClient {
   final AppEnvironmentConfig config;
   final http.Client _httpClient;
   final AuthTokenProvider? tokenProvider;
+  final AuthTokenProvider? userAiApiKeyProvider;
 
   /// Number of automatic retries for transient Render cold-start failures
   /// (HTTP 502/503/504, socket/connection errors, and idempotent GET timeouts).
@@ -392,6 +394,19 @@ class CaloriApiClient {
           cause: e,
           uri: uri,
         );
+      }
+    }
+
+    // Inject optional user-supplied BYOK Gemini API key header (never logged).
+    if (userAiApiKeyProvider != null &&
+        !effectiveHeaders.containsKey('X-User-Gemini-Api-Key')) {
+      try {
+        final userKey = await userAiApiKeyProvider!();
+        if (userKey != null && userKey.trim().isNotEmpty) {
+          effectiveHeaders['X-User-Gemini-Api-Key'] = userKey.trim();
+        }
+      } catch (_) {
+        // Non-fatal: continue with backend default key.
       }
     }
 

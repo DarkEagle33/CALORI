@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     KIBO_PROVIDER: str = "mock"
     KIBO_PROVIDER_ENABLED: bool = False
     KIBO_LIVE_CALLS_ENABLED: bool = False
-    KIBO_GEMINI_MODEL: str = "gemini-2.5-flash-lite"
+    KIBO_GEMINI_MODEL: str = "gemini-3.8-flash"
     KIBO_REQUEST_TIMEOUT_SECONDS: float = Field(default=30.0, gt=1.0, le=60.0)
     KIBO_MAX_OUTPUT_TOKENS: int = Field(default=512, ge=64, le=2048)
 

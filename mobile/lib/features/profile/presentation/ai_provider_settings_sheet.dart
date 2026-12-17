@@ -3,13 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/localization/app_localizations.dart';
 import '../application/profile_settings_controller.dart';
+import '../application/user_api_key_controller.dart';
 import '../domain/profile_settings_models.dart';
 
-/// Architecture-only AI Provider Configuration sheet.
+/// AI Provider & Personal BYOK API Key configuration sheet.
 ///
-/// Supports selecting the target provider slot (`OpenAI`, `Google Gemini`,
-/// `Custom API Provider`) and optional non-secret backend proxy endpoint hint.
-/// Never accepts, stores, or logs API keys in plain text.
+/// Allows each user to supply their own Gemini API key (stored locally on
+/// device and sent securely via `X-User-Gemini-Api-Key`) so friends and
+/// testers use their own AI quota instead of sharing the developer's key.
 class AiProviderSettingsSheet extends ConsumerStatefulWidget {
   const AiProviderSettingsSheet({super.key});
 
@@ -22,26 +23,37 @@ class _AiProviderSettingsSheetState
     extends ConsumerState<AiProviderSettingsSheet> {
   late AiProviderType _selectedProvider;
   late final TextEditingController _endpointController;
+  late final TextEditingController _apiKeyController;
+  bool _obscureApiKey = true;
 
   @override
   void initState() {
     super.initState();
     final aiSettings =
         ref.read(profileSettingsControllerProvider).aiProviderSettings;
+    final userKeyState = ref.read(userApiKeyProvider);
     _selectedProvider = aiSettings.selectedProvider;
     _endpointController = TextEditingController(
       text: aiSettings.customEndpointHint ?? '',
+    );
+    _apiKeyController = TextEditingController(
+      text: userKeyState.apiKey ?? '',
     );
   }
 
   @override
   void dispose() {
     _endpointController.dispose();
+    _apiKeyController.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     final rawEndpoint = _endpointController.text.trim();
+    final rawKey = _apiKeyController.text.trim();
+
+    await ref.read(userApiKeyProvider.notifier).saveApiKey(rawKey);
+
     final updated = AiProviderSettingsState(
       selectedProvider: _selectedProvider,
       connectionStatus: AiProviderConnectionStatus.disconnectedNotConfigured,
@@ -55,17 +67,27 @@ class _AiProviderSettingsSheetState
     }
   }
 
+  Future<void> _clearKey() async {
+    _apiKeyController.clear();
+    await ref.read(userApiKeyProvider.notifier).clearApiKey();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isTr = Localizations.localeOf(context).languageCode == 'tr';
+    final userKeyState = ref.watch(userApiKeyProvider);
 
     return Padding(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 20,
+        top: 18,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       child: SingleChildScrollView(
@@ -77,7 +99,7 @@ class _AiProviderSettingsSheetState
               children: [
                 Expanded(
                   child: Text(
-                    l10n.profileAiProviderEntry,
+                    isTr ? 'Kişisel API Anahtarı & AI' : 'Personal API Key & AI',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -91,60 +113,106 @@ class _AiProviderSettingsSheetState
             ),
             const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: colorScheme.outlineVariant),
+                color: userKeyState.hasCustomKey
+                    ? colorScheme.secondary.withValues(alpha: 0.12)
+                    : colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: userKeyState.hasCustomKey
+                      ? colorScheme.secondary.withValues(alpha: 0.35)
+                      : colorScheme.outlineVariant,
+                ),
               ),
               child: Row(
                 children: [
                   Icon(
-                    Icons.link_off_rounded,
+                    userKeyState.hasCustomKey
+                        ? Icons.vpn_key_rounded
+                        : Icons.cloud_outlined,
                     size: 18,
-                    color: colorScheme.onSurfaceVariant,
+                    color: userKeyState.hasCustomKey
+                        ? colorScheme.secondary
+                        : colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      l10n.profileAiProviderStatusDisconnected,
+                      userKeyState.hasCustomKey
+                          ? (isTr
+                              ? 'Kişisel anahtar aktif (${userKeyState.maskedKey})'
+                              : 'Personal key active (${userKeyState.maskedKey})')
+                          : (isTr
+                              ? 'Varsayılan sunucu kotası kullanılıyor'
+                              : 'Using default server quota'),
                       style: theme.textTheme.labelMedium?.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: colorScheme.onSurfaceVariant,
+                        color: userKeyState.hasCustomKey
+                            ? colorScheme.secondary
+                            : colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colorScheme.primaryContainer.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.profileAiProviderBackendNote,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface,
-                      fontWeight: FontWeight.w600,
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('ai_provider_user_api_key_field'),
+              controller: _apiKeyController,
+              obscureText: _obscureApiKey,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: isTr
+                    ? 'Kişisel Gemini API Anahtarı (İsteğe Bağlı)'
+                    : 'Personal Gemini API Key (Optional)',
+                hintText: 'AIza...',
+                helperText: isTr
+                    ? 'Yalnızca cihazında saklanır; kendi AI kotanı kullanmanı sağlar.'
+                    : 'Stored only on your device so you use your own AI quota.',
+                border: const OutlineInputBorder(),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: _obscureApiKey
+                          ? (isTr ? 'Göster' : 'Show')
+                          : (isTr ? 'Gizle' : 'Hide'),
+                      icon: Icon(
+                        _obscureApiKey
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscureApiKey = !_obscureApiKey),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    l10n.profileAiProviderNoLiveCallsNote,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                    if (_apiKeyController.text.isNotEmpty)
+                      IconButton(
+                        key: const Key('ai_provider_clear_key_button'),
+                        tooltip: isTr ? 'Anahtarı Sil' : 'Clear Key',
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                          color: colorScheme.error,
+                        ),
+                        onPressed: _clearKey,
+                      ),
+                  ],
+                ),
               ),
+              onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 14),
+            Text(
+              isTr ? 'Sağlayıcı' : 'Provider',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
             for (final provider in AiProviderType.values) ...[
               InkWell(
                 key: ValueKey('ai_provider_option_${provider.storageKey}'),
@@ -152,7 +220,7 @@ class _AiProviderSettingsSheetState
                 onTap: () => setState(() => _selectedProvider = provider),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    vertical: 8,
+                    vertical: 7,
                     horizontal: 4,
                   ),
                   child: Row(
@@ -165,24 +233,13 @@ class _AiProviderSettingsSheetState
                             ? colorScheme.primary
                             : colorScheme.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              provider.localizedTitle(l10n),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              l10n.profileAiProviderStatusDisconnected,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          provider.localizedTitle(l10n),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
@@ -202,7 +259,7 @@ class _AiProviderSettingsSheetState
                 ),
               ),
             ],
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             FilledButton.icon(
               key: const Key('ai_provider_save_button'),
               onPressed: _save,
