@@ -18,13 +18,26 @@
 
 [English](README.md) · **Türkçe**
 
-[Özellikler](#-öne-çıkan-özellikler) · [Kibo 3D](#-kibo-ile-tanışın--3d-aksiyon-alabilen-ai-koç) · [3D Kas Haritası](#-antrenman--v2-3d-anatomik-kas-haritası) · [Mimari](#-sistem-mimarisi) · [Kurulum](#-hızlı-kurulum) · [Güvenlik & Test](#-güvenlik-testler--cicd)
+[Latest](#-latest) · [Özellikler](#-öne-çıkan-özellikler) · [Kibo 3D](#-kibo-ile-tanışın--3d-aksiyon-alabilen-ai-koç) · [3D Kas Haritası](#-antrenman--v2-3d-anatomik-kas-haritası) · [Mimari](#-sistem-mimarisi) · [Kurulum](#-hızlı-kurulum) · [Güvenlik & Test](#-güvenlik-testler--cicd)
 
 </div>
 
 ---
 
 **CALORI**, akıllı beslenme takibi, kişiselleştirilebilir su takibi, yapılandırılmış kuvvet antrenmanları, fiziksel aktivite kaydı ve **Kibo** (3D kızıl panda yol arkadaşı) üzerinden etkileşimli yapay zeka koçluğu sunan uçtan uca bir mobil (**Flutter**) ve asenkron backend (**FastAPI + Supabase PostgreSQL**) platformudur.
+
+---
+
+## 📦 Latest
+
+Güncel Android APK dosyasını doğrudan GitHub Releases üzerinden indirebilirsiniz:
+
+[![Güncel APK İndir](https://img.shields.io/badge/%C4%B0ndir-G%C3%BCncel%20Android%20APK-1E5631?style=for-the-badge&logo=android&logoColor=white)](https://github.com/DarkEagle33/CALORI/releases/latest)
+&nbsp;
+[![GitHub Actions Derlemeleri](https://img.shields.io/badge/GitHub%20Actions-iOS%20IPA%20%26%20CI-24292F?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/DarkEagle33/CALORI/actions)
+
+- **Android (`.apk`):** [Güncel Sürüm (Latest Release)](https://github.com/DarkEagle33/CALORI/releases/latest)
+- **iOS (`.ipa`):** [GitHub Actions — iOS IPA Derlemeleri](https://github.com/DarkEagle33/CALORI/actions/workflows/ios-ipa.yml)
 
 ---
 

@@ -18,13 +18,26 @@
 
 **English** · [Türkçe](README.tr.md)
 
-[Features](#-key-features) · [Meet Kibo](#-meet-kibo--3d-actionable-ai-coach) · [3D Muscle Map](#-workout--v2-3d-anatomical-muscle-map) · [Architecture](#-system-architecture) · [Getting Started](#-getting-started) · [Security & Testing](#-security-testing--cicd)
+[Latest](#-latest) · [Features](#-key-features) · [Meet Kibo](#-meet-kibo--3d-actionable-ai-coach) · [3D Muscle Map](#-workout--v2-3d-anatomical-muscle-map) · [Architecture](#-system-architecture) · [Getting Started](#-getting-started) · [Security & Testing](#-security-testing--cicd)
 
 </div>
 
 ---
 
 **CALORI** is a full-stack cross-platform mobile application (**Flutter**) and async backend (**FastAPI + Supabase PostgreSQL**) built for intelligent nutrition tracking, personalized hydration, structured strength training, physical activity logging, and actionable AI coaching through **Kibo** — a 3D red panda fitness companion.
+
+---
+
+## 📦 Latest
+
+Download the latest Android APK directly from GitHub Releases:
+
+[![Download Latest APK](https://img.shields.io/badge/Download-Latest%20Android%20APK-1E5631?style=for-the-badge&logo=android&logoColor=white)](https://github.com/DarkEagle33/CALORI/releases/latest)
+&nbsp;
+[![GitHub Actions Builds](https://img.shields.io/badge/GitHub%20Actions-iOS%20IPA%20%26%20CI-24292F?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/DarkEagle33/CALORI/actions)
+
+- **Android (`.apk`):** [Latest Release Downloads](https://github.com/DarkEagle33/CALORI/releases/latest)
+- **iOS (`.ipa`):** [GitHub Actions — iOS IPA Workflow](https://github.com/DarkEagle33/CALORI/actions/workflows/ios-ipa.yml)
 
 ---
 
