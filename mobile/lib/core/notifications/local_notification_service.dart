@@ -15,6 +15,16 @@ abstract interface class LocalNotificationServicePort {
     required String languageCode,
   });
 
+  Future<void> syncHydrationSchedule({
+    required bool enabled,
+    required int startHour,
+    required int endHour,
+    required int intervalHours,
+    required bool goalReachedToday,
+    required bool muteWhenGoalReached,
+    required String languageCode,
+  });
+
   Future<void> cancelAll();
 }
 
@@ -225,6 +235,53 @@ class DeviceLocalNotificationService implements LocalNotificationServicePort {
       );
     } catch (e) {
       debugPrint('[LocalNotificationService] Scheduling error: $e');
+    }
+  }
+
+  @override
+  Future<void> syncHydrationSchedule({
+    required bool enabled,
+    required int startHour,
+    required int endHour,
+    required int intervalHours,
+    required bool goalReachedToday,
+    required bool muteWhenGoalReached,
+    required String languageCode,
+  }) async {
+    final ready = await _ensureInitialized();
+    if (!ready) return;
+
+    const baseId = 2100;
+    const maxSlots = 20;
+    try {
+      for (var i = 0; i < maxSlots; i++) {
+        await _plugin.cancel(baseId + i);
+      }
+
+      if (!enabled || (goalReachedToday && muteWhenGoalReached)) {
+        return;
+      }
+
+      final isTr = languageCode.toLowerCase().startsWith('tr');
+      final safeInterval = intervalHours.clamp(1, 6);
+      var slot = 0;
+      for (var hour = startHour; hour <= endHour && slot < maxSlots; hour += safeInterval) {
+        await _scheduleOrCancel(
+          id: baseId + slot,
+          enabled: true,
+          hour: hour,
+          minute: 0,
+          title: isTr ? 'Su İçme Hatırlatıcısı' : 'Hydration Reminder',
+          body: isTr
+              ? 'Günlük su hedefin için bir bardak su içmeyi unutma.'
+              : 'Time for a glass of water toward your daily hydration goal.',
+          channelId: 'calori_water',
+          channelName: isTr ? 'Su Hatırlatıcıları' : 'Hydration Reminders',
+        );
+        slot += 1;
+      }
+    } catch (e) {
+      debugPrint('[LocalNotificationService] Hydration schedule error: $e');
     }
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'companion_models.dart';
+import 'kibo_action_models.dart';
 
 /// Author role for a single message inside a Kibo chat session.
 enum KiboChatRole {
@@ -46,6 +47,7 @@ class KiboChatMessage {
     this.languageCode = 'en',
     this.recommendedAnimationState,
     this.recommendedExpression,
+    this.proposedActions = const <KiboProposedAction>[],
   });
 
   final String id;
@@ -58,9 +60,28 @@ class KiboChatMessage {
   final String languageCode;
   final KiboAnimationState? recommendedAnimationState;
   final KiboFacialExpression? recommendedExpression;
+  final List<KiboProposedAction> proposedActions;
 
   bool get isUser => role == KiboChatRole.user;
   bool get isAssistant => role == KiboChatRole.assistant;
+
+  KiboChatMessage copyWith({
+    List<KiboProposedAction>? proposedActions,
+  }) {
+    return KiboChatMessage(
+      id: id,
+      role: role,
+      content: content,
+      createdAt: createdAt,
+      intent: intent,
+      isWelcome: isWelcome,
+      isMockResponse: isMockResponse,
+      languageCode: languageCode,
+      recommendedAnimationState: recommendedAnimationState,
+      recommendedExpression: recommendedExpression,
+      proposedActions: proposedActions ?? this.proposedActions,
+    );
+  }
 }
 
 /// Immutable, PII-free snapshot of real CALORI user data assembled from existing

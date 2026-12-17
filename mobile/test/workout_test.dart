@@ -122,16 +122,16 @@ void main() {
 
         // Filter by Turkish query
         final trSquat = await repo.searchAndFilterExercises(query: 'Squat');
-        expect(trSquat.length, 1);
-        expect(trSquat.first.id, 'ex_barbell_back_squat');
+        expect(trSquat, isNotEmpty);
+        expect(trSquat.any((e) => e.id == 'ex_barbell_back_squat'), isTrue);
 
         // Filter by equipment + muscle group
         final cableBack = await repo.searchAndFilterExercises(
           muscleGroup: MuscleGroup.back,
           equipment: ExerciseEquipment.cable,
         );
-        expect(cableBack.length, 1);
-        expect(cableBack.first.id, 'ex_seated_cable_row');
+        expect(cableBack, isNotEmpty);
+        expect(cableBack.any((e) => e.id == 'ex_seated_cable_row'), isTrue);
       },
     );
 

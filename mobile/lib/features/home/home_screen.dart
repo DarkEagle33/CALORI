@@ -14,9 +14,11 @@ import '../companion/domain/companion_models.dart';
 import '../companion/presentation/kibo_chat_screen.dart';
 import '../companion/presentation/kibo_companion_banner.dart';
 import '../nutrition/application/custom_daily_targets_controller.dart';
+import '../nutrition/application/hydration_settings_controller.dart';
 import '../nutrition/application/nutrition_controller.dart';
 import '../nutrition/domain/nutrition_calculator.dart';
 import '../nutrition/presentation/custom_daily_targets_sheet.dart';
+import '../nutrition/presentation/hydration_tracker_sheet.dart';
 import '../onboarding/application/onboarding_controller.dart';
 import '../workout/application/workout_controller.dart';
 
@@ -150,14 +152,30 @@ class HomeScreen extends ConsumerWidget {
         totals.fatGrams,
       );
 
-      final waterLiters = summary.waterIntakeMl / 1000.0;
-      final waterValue = '${waterLiters.toStringAsFixed(1)} L';
-      final waterProgress = (waterLiters / 2.5).clamp(0.0, 1.0);
-
+      final hydrationSettings = ref.watch(hydrationSettingsProvider);
       final activityState = ref.watch(activityControllerProvider);
       final activityMinutes = activityState.totalDurationMinutes;
-      final activityValue = activityMinutes > 0 ? '$activityMinutes min' : '0 steps';
-      final activityProgress = (activityMinutes / 60.0).clamp(0.0, 1.0);
+      final hasActiveMovement =
+          activityMinutes > 0 || workoutState.todaySummary.totalSessions > 0;
+      final waterTargetMl = hydrationSettings.resolveEffectiveTargetMl(
+        weightKg: latestWeightKg,
+        hasActiveWorkoutOrActivity: hasActiveMovement,
+      );
+      final waterLiters = summary.waterIntakeMl / 1000.0;
+      final waterTargetLiters = waterTargetMl / 1000.0;
+      final waterValue = '${waterLiters.toStringAsFixed(1)} L';
+      final waterProgress = waterTargetMl > 0
+          ? (summary.waterIntakeMl / waterTargetMl).clamp(0.0, 1.0)
+          : 0.0;
+      final waterStreak =
+          hydrationSettings.currentStreakDays(nutritionState.selectedDateKey);
+
+      const activityTargetMinutes = 60;
+      final activityValue = activityMinutes > 0
+          ? (isTr ? '$activityMinutes dk' : '$activityMinutes min')
+          : (isTr ? '0 dk' : '0 min');
+      final activityProgress =
+          (activityMinutes / activityTargetMinutes).clamp(0.0, 1.0);
 
       final todayWorkout = workoutState.todaySummary;
       final workoutSubtitle = todayWorkout.totalSessions > 0
@@ -343,27 +361,55 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // 3. Water and Activity Cards (Real user state)
+          // 3. Water and Activity Circular Ring Cards (matching Calorie & Macro rings)
           Row(
             children: [
               Expanded(
-                child: CompactMetricCard(
-                  icon: Icons.water_drop_outlined,
+                child: _CircularMetricRingCard(
+                  key: const ValueKey('home_water_ring_card'),
+                  ringKey: const ValueKey('home_water_ring_gauge'),
+                  icon: Icons.water_drop_rounded,
                   label: l10n.homeWaterCardTitle,
-                  value: waterValue,
+                  centerValue: waterValue,
+                  targetSubtitle:
+                      '/ ${waterTargetLiters.toStringAsFixed(1)} L${waterStreak > 0 ? ' • 🔥$waterStreak' : ''}',
                   accentColor: tokens?.hydrationAccent ?? colorScheme.primary,
                   progress: waterProgress,
-                  onTap: () => ref
-                      .read(nutritionControllerProvider.notifier)
-                      .addWater250Ml(),
+                  onTap: () => HydrationTrackerSheet.show(
+                    context,
+                    weightKg: latestWeightKg,
+                    hasActiveWorkoutOrActivity: hasActiveMovement,
+                  ),
+                  quickActionTooltip: '+250 ml',
+                  onQuickAction: () async {
+                    final newTotal = await ref
+                        .read(nutritionControllerProvider.notifier)
+                        .addWaterMl(250, targetMl: waterTargetMl);
+                    if (newTotal != null) {
+                      await ref
+                          .read(hydrationSettingsProvider.notifier)
+                          .recordIntakeEvent(
+                            dateKey: nutritionState.selectedDateKey,
+                            amountMl: 250,
+                            newTotalMl: newTotal,
+                            effectiveTargetMl: waterTargetMl,
+                            label: isTr ? 'Su Bardağı' : 'Water Glass',
+                          );
+                    }
+                  },
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: CompactMetricCard(
+                child: _CircularMetricRingCard(
+                  key: const ValueKey('home_activity_ring_card'),
+                  ringKey: const ValueKey('home_activity_ring_gauge'),
                   icon: Icons.directions_walk_rounded,
                   label: l10n.homeActivityCardTitle,
-                  value: activityValue,
+                  centerValue: activityValue,
+                  targetSubtitle: isTr
+                      ? '/ $activityTargetMinutes dk'
+                      : '/ $activityTargetMinutes min',
                   accentColor: colorScheme.primary,
                   progress: activityProgress,
                   onTap: () {
@@ -768,6 +814,124 @@ class _MacroRingTile extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _CircularMetricRingCard extends StatelessWidget {
+  const _CircularMetricRingCard({
+    super.key,
+    this.ringKey,
+    required this.icon,
+    required this.label,
+    required this.centerValue,
+    required this.targetSubtitle,
+    required this.accentColor,
+    required this.progress,
+    required this.onTap,
+    this.onQuickAction,
+    this.quickActionTooltip,
+  });
+
+  final Key? ringKey;
+  final IconData icon;
+  final String label;
+  final String centerValue;
+  final String targetSubtitle;
+  final Color accentColor;
+  final double progress;
+  final VoidCallback onTap;
+  final VoidCallback? onQuickAction;
+  final String? quickActionTooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+
+    return Material(
+      color: tokens?.cardSurface ?? colorScheme.surface,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+            ),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 17, color: accentColor),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (onQuickAction != null)
+                    SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: IconButton.filledTonal(
+                        padding: EdgeInsets.zero,
+                        iconSize: 16,
+                        tooltip: quickActionTooltip,
+                        onPressed: onQuickAction,
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              CaloriRingGauge(
+                key: ringKey,
+                progress: progress,
+                color: accentColor,
+                trackColor: tokens?.mutedSurface ??
+                    colorScheme.surfaceContainerHighest,
+                size: 74,
+                strokeWidth: 7.5,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      centerValue,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                targetSubtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

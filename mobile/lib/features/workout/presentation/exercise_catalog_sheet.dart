@@ -8,6 +8,7 @@ import '../../../core/theme/calori_theme_palette.dart';
 import '../application/workout_controller.dart';
 import '../domain/exercise_guide_catalog.dart';
 import '../domain/workout_models.dart';
+import 'exercise_demo_player.dart';
 import 'exercise_detail_sheet.dart';
 
 /// Helper to localize [MuscleGroup] labels.
@@ -330,6 +331,7 @@ class _ExerciseCatalogSheetState extends ConsumerState<ExerciseCatalogSheet> {
                         return ListTile(
                           key: ValueKey('catalog_exercise_tile_${exercise.id}'),
                           onTap: openDetail,
+                          leading: ExerciseThumbnail(exercise: exercise),
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 6,
                             vertical: 4,

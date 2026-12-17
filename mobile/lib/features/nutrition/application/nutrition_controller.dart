@@ -349,8 +349,9 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
     } catch (_) {}
   }
 
-  Future<void> addWater250Ml() async {
-    final nextWater = state.dailySummary.waterIntakeMl + 250;
+  Future<int?> addWaterMl(int deltaMl, {int? targetMl}) async {
+    final prevWater = state.dailySummary.waterIntakeMl;
+    final nextWater = (prevWater + deltaMl).clamp(0, 20000);
     try {
       final nextSummary = await _nutritionRepository.updateWaterIntake(
         dateKey: state.selectedDateKey,
@@ -358,8 +359,21 @@ class NutritionController extends StateNotifier<NutritionDashboardState> {
       );
       if (mounted) {
         state = state.copyWith(dailySummary: nextSummary);
+        if (targetMl != null &&
+            targetMl > 0 &&
+            prevWater < targetMl &&
+            nextSummary.waterIntakeMl >= targetMl) {
+          _kiboCompanion.setAnimationState(KiboAnimationState.happy);
+        }
       }
-    } catch (_) {}
+      return nextSummary.waterIntakeMl;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> addWater250Ml() async {
+    await addWaterMl(250);
   }
 
   Future<void> resetWaterIntake() async {

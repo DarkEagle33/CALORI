@@ -29,20 +29,25 @@ class KiboCompanionBanner extends ConsumerWidget {
     final tokens = theme.extension<CaloriThemeTokens>();
     final companionState = ref.watch(kiboCompanionProvider);
     final controller = ref.read(kiboCompanionProvider.notifier);
+    final moodAccent = KiboCharacterSlot.accentColorForState(
+      companionState.animationState,
+    );
 
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 260),
       key: ValueKey('kibo_companion_${screenContext.name}'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: tokens?.cardSurface ?? colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: tokens?.borderOutline ?? colorScheme.outline,
+          color: moodAccent.withValues(alpha: 0.38),
+          width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: tokens?.softShadow ?? Colors.black.withValues(alpha: 0.04),
-            blurRadius: 12,
+            color: moodAccent.withValues(alpha: 0.08),
+            blurRadius: 16,
             offset: const Offset(0, 4),
           ),
         ],
@@ -53,10 +58,32 @@ class KiboCompanionBanner extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              KiboCharacterSlot(
-                animationState: companionState.animationState,
-                expression: companionState.expression,
-                size: 56,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  KiboCharacterSlot(
+                    animationState: companionState.animationState,
+                    expression: companionState.expression,
+                    size: 62,
+                    ringAccentColor: moodAccent,
+                  ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: moodAccent,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: tokens?.cardSurface ?? colorScheme.surface,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -81,16 +108,15 @@ class KiboCompanionBanner extends ConsumerWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: KiboCharacterColors.outfitForestGreen
-                                .withValues(alpha: 0.12),
+                            color: moodAccent.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             companionState.animationState.stateMachineKey
                                 .toUpperCase(),
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: KiboCharacterColors.outfitForestGreen,
-                              fontWeight: FontWeight.w700,
+                              color: moodAccent,
+                              fontWeight: FontWeight.w800,
                               fontSize: 10,
                             ),
                           ),

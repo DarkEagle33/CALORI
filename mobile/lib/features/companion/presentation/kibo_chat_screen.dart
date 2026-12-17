@@ -3,9 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/theme/calori_theme_palette.dart';
+import '../../activity/application/activity_controller.dart';
+import '../../nutrition/application/hydration_settings_controller.dart';
+import '../../nutrition/application/nutrition_controller.dart';
+import '../../workout/application/workout_controller.dart';
 import '../application/companion_controller.dart';
 import '../application/kibo_chat_controller.dart';
 import '../domain/companion_models.dart';
+import '../domain/kibo_action_models.dart';
 import '../domain/kibo_chat_models.dart';
 import 'kibo_character_avatar.dart';
 
@@ -104,11 +109,22 @@ class _KiboChatScreenState extends ConsumerState<KiboChatScreen> {
       }
     });
 
+    final nutritionState = ref.watch(nutritionControllerProvider);
+    final hydrationSettings = ref.watch(hydrationSettingsProvider);
+    final waterMl = nutritionState.dailySummary.waterIntakeMl;
+    final waterTargetMl = hydrationSettings.resolveEffectiveTargetMl();
+    final remainingWaterMl = (waterTargetMl - waterMl).clamp(0, waterTargetMl);
+    final isTr = localeCode == 'tr';
+
     final suggestedPrompts = <String>[
       l10n.kiboChatPromptNutrition,
       l10n.kiboChatPromptProtein,
       l10n.kiboChatPromptActivity,
       l10n.kiboChatPromptWorkout,
+      if (remainingWaterMl > 0)
+        isTr
+            ? 'Su hedefime $remainingWaterMl ml kaldı, nasıl tamamlayayım?'
+            : 'I have $remainingWaterMl ml left for my water goal, any tips?',
     ];
 
     final canSend = _hasNonEmptyInput && !chatState.isLoading;
@@ -125,7 +141,7 @@ class _KiboChatScreenState extends ConsumerState<KiboChatScreen> {
               expression: chatState.isLoading
                   ? KiboFacialExpression.curious
                   : companionState.expression,
-              size: 38,
+              size: 42,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -185,6 +201,25 @@ class _KiboChatScreenState extends ConsumerState<KiboChatScreen> {
                       isClearedState:
                           chatState.hasClearedConversation && chatState.isEmpty,
                     ),
+                    const SizedBox(height: 10),
+
+                    // Proactive Daily Briefing Card (Live Calories, Protein, Water & Activity)
+                    _KiboDailyBriefingCard(
+                      isTr: isTr,
+                      caloriesKcal:
+                          nutritionState.dailySummary.dailyTotals.caloriesKcal,
+                      proteinGrams:
+                          nutritionState.dailySummary.dailyTotals.proteinGrams,
+                      waterMl: waterMl,
+                      waterTargetMl: waterTargetMl,
+                      activityMinutes: ref
+                          .watch(activityControllerProvider)
+                          .totalDurationMinutes,
+                      workoutSets: ref
+                          .watch(workoutControllerProvider)
+                          .todaySummary
+                          .totalCompletedSets,
+                    ),
                     const SizedBox(height: 12),
 
                     // Suggested Prompts (visible when conversation is empty)
@@ -215,6 +250,32 @@ class _KiboChatScreenState extends ConsumerState<KiboChatScreen> {
                     // Message History
                     for (final message in chatState.messages) ...[
                       _KiboMessageBubble(message: message),
+                      if (message.proposedActions.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        for (final action in message.proposedActions)
+                          if (action.status != KiboActionStatus.dismissed) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(left: 40),
+                              child: _KiboProposedActionCard(
+                                action: action,
+                                languageCode: localeCode,
+                                onConfirm: () => ref
+                                    .read(kiboChatControllerProvider.notifier)
+                                    .executeProposedAction(
+                                      messageId: message.id,
+                                      actionId: action.id,
+                                    ),
+                                onDismiss: () => ref
+                                    .read(kiboChatControllerProvider.notifier)
+                                    .dismissProposedAction(
+                                      messageId: message.id,
+                                      actionId: action.id,
+                                    ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                      ],
                       const SizedBox(height: 10),
                     ],
 
@@ -439,6 +500,275 @@ class _KiboWelcomeHeader extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KiboDailyBriefingCard extends StatelessWidget {
+  const _KiboDailyBriefingCard({
+    required this.isTr,
+    required this.caloriesKcal,
+    required this.proteinGrams,
+    required this.waterMl,
+    required this.waterTargetMl,
+    required this.activityMinutes,
+    required this.workoutSets,
+  });
+
+  final bool isTr;
+  final double caloriesKcal;
+  final double proteinGrams;
+  final int waterMl;
+  final int waterTargetMl;
+  final int activityMinutes;
+  final int workoutSets;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+    final waterRemaining = (waterTargetMl - waterMl).clamp(0, waterTargetMl);
+
+    return Container(
+      key: const ValueKey('kibo_daily_briefing_card'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tokens?.mutedSurface.withValues(alpha: 0.72) ??
+            colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.insights_rounded,
+                size: 16,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                isTr ? 'Bugünkü Canlı Özetin' : 'Today\'s Live Snapshot',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _BriefingStat(
+                label: isTr ? 'Kalori' : 'Calories',
+                value: '${caloriesKcal.round()} kcal',
+              ),
+              _BriefingStat(
+                label: isTr ? 'Protein' : 'Protein',
+                value: '${proteinGrams.round()} g',
+              ),
+              _BriefingStat(
+                label: isTr ? 'Su' : 'Water',
+                value: '${(waterMl / 1000).toStringAsFixed(1)} L',
+              ),
+              _BriefingStat(
+                label: isTr ? 'Hareket' : 'Active',
+                value: workoutSets > 0
+                    ? '$workoutSets set'
+                    : '$activityMinutes${isTr ? ' dk' : 'm'}',
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            waterRemaining > 0
+                ? (isTr
+                    ? 'İpucu: "Akşam yemeğinde 2 adet kıymalı pide yedim", "500 ml su içtim" veya "4x10 60 kg bench press yaptım" yazarak doğrudan kayıt ekleyebilirsin.'
+                    : 'Tip: Tell me what you ate, drank, or lifted (e.g. "I drank 500 ml water" or "4x10 60 kg bench press") to log it in 1 tap.')
+                : (isTr
+                    ? 'Harika! Bugünkü su hedefin tamamlandı. Öğün veya antrenman eklemek için bana yazman yeterli.'
+                    : 'Awesome! Daily hydration goal reached. Just tell me any meal or workout to log it.'),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              height: 1.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BriefingStat extends StatelessWidget {
+  const _BriefingStat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 10.5,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Text(
+            value,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KiboProposedActionCard extends StatelessWidget {
+  const _KiboProposedActionCard({
+    required this.action,
+    required this.languageCode,
+    required this.onConfirm,
+    required this.onDismiss,
+  });
+
+  final KiboProposedAction action;
+  final String languageCode;
+  final VoidCallback onConfirm;
+  final VoidCallback onDismiss;
+
+  IconData _iconForType(KiboActionType type) {
+    switch (type) {
+      case KiboActionType.logMeal:
+        return Icons.restaurant_rounded;
+      case KiboActionType.logWater:
+        return Icons.water_drop_rounded;
+      case KiboActionType.logWorkoutExercise:
+        return Icons.fitness_center_rounded;
+      case KiboActionType.updateHydrationTarget:
+      case KiboActionType.toggleActiveDayBoost:
+        return Icons.tune_rounded;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+    final isTr = languageCode == 'tr';
+    final isApplied = action.status == KiboActionStatus.applied;
+    final isApplying = action.status == KiboActionStatus.applying;
+
+    final accent = action.type == KiboActionType.logWater ||
+            action.type == KiboActionType.updateHydrationTarget
+        ? (tokens?.hydrationAccent ?? colorScheme.primary)
+        : colorScheme.primary;
+
+    return Container(
+      key: ValueKey('kibo_action_card_${action.id}'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isApplied
+            ? colorScheme.primaryContainer.withValues(alpha: 0.45)
+            : (tokens?.cardSurface ?? colorScheme.surface),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isApplied
+              ? colorScheme.primary.withValues(alpha: 0.5)
+              : accent.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              isApplied ? Icons.check_circle_rounded : _iconForType(action.type),
+              color: accent,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  action.localizedTitle(languageCode),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  action.localizedSubtitle(languageCode),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (isApplied)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: colorScheme.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                isTr ? '✓ Eklendi' : '✓ Applied',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            )
+          else ...[
+            FilledButton(
+              key: ValueKey('kibo_action_confirm_${action.id}'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              ),
+              onPressed: isApplying ? null : onConfirm,
+              child: isApplying
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(action.localizedConfirmLabel(languageCode)),
+            ),
+            IconButton(
+              key: ValueKey('kibo_action_dismiss_${action.id}'),
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              onPressed: isApplying ? null : onDismiss,
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
         ],
       ),
     );

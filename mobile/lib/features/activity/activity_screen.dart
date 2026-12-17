@@ -176,76 +176,157 @@ class ActivityScreen extends ConsumerWidget {
               const SizedBox(height: 14),
             ],
 
-            // 2. Day Summary Hero Card
-            PremiumSectionCard(
-              title: 'Daily Movement Overview',
-              subtitle: 'Active time across walking, cardio, resistance, and sports',
-              leadingIcon: Icons.bolt_rounded,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+            // 2. Day Summary Hero Card with Circular Progress Rings (matching Calorie & Macro style)
+            Builder(
+              builder: (context) {
+                const dailyGoalMinutes = 60;
+                final totalMin = state.totalDurationMinutes;
+                final heroProgress =
+                    (totalMin / dailyGoalMinutes).clamp(0.0, 1.0);
+                final remainingMin =
+                    (dailyGoalMinutes - totalMin).clamp(0, dailyGoalMinutes);
+                final isTr =
+                    Localizations.localeOf(context).languageCode == 'tr';
+
+                return PremiumSectionCard(
+                  title: isTr
+                      ? 'Günlük Hareket Özeti'
+                      : 'Daily Movement Overview',
+                  subtitle: isTr
+                      ? 'Yürüyüş, kardiyo, direnç ve spor sürelerin'
+                      : 'Active time across walking, cardio, resistance, and sports',
+                  leadingIcon: Icons.bolt_rounded,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '${state.totalDurationMinutes}',
-                        style: theme.textTheme.displaySmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: colorScheme.primary,
-                        ),
+                      Row(
+                        children: [
+                          CaloriRingGauge(
+                            key: const ValueKey('activity_hero_ring_gauge'),
+                            progress: heroProgress,
+                            color: colorScheme.primary,
+                            trackColor: tokens?.mutedSurface ??
+                                colorScheme.surfaceContainerHighest,
+                            size: 96,
+                            strokeWidth: 9.5,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '$totalMin',
+                                      style: theme.textTheme.titleLarge
+                                          ?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        color: colorScheme.onSurface,
+                                      ),
+                                    ),
+                                    Text(
+                                      isTr ? 'dk aktif' : 'minutes active',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 18),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  isTr ? 'Günlük Hedef' : 'Daily Target',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  isTr
+                                      ? '$dailyGoalMinutes dk'
+                                      : '$dailyGoalMinutes min',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  totalMin >= dailyGoalMinutes
+                                      ? (isTr
+                                          ? 'Hedef tamamlandı! (${(heroProgress * 100).round()}%)'
+                                          : 'Goal reached! (${(heroProgress * 100).round()}%)')
+                                      : (isTr
+                                          ? 'Hedefe $remainingMin dk kaldı'
+                                          : '$remainingMin min left to goal'),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: totalMin >= dailyGoalMinutes
+                                        ? colorScheme.primary
+                                        : colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'minutes active',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      const SizedBox(height: 16),
+                      // Category Circular Ring Tiles (matching Macro Ring Trio)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _ActivityCategoryRingTile(
+                              label: isTr ? 'Yürüyüş' : 'Walking',
+                              minutes: state.walkingMinutes,
+                              totalGoalMinutes: dailyGoalMinutes,
+                              color: colorScheme.primary,
+                              isTr: isTr,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _ActivityCategoryRingTile(
+                              label: isTr ? 'Kardiyo' : 'Cardio',
+                              minutes: state.cardioMinutes,
+                              totalGoalMinutes: dailyGoalMinutes,
+                              color: colorScheme.tertiary,
+                              isTr: isTr,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _ActivityCategoryRingTile(
+                              label: isTr ? 'Direnç' : 'Resistance',
+                              minutes: state.resistanceMinutes,
+                              totalGoalMinutes: dailyGoalMinutes,
+                              color: colorScheme.secondary,
+                              isTr: isTr,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _ActivityCategoryRingTile(
+                              label: isTr ? 'Spor' : 'Sport',
+                              minutes: state.sportMinutes,
+                              totalGoalMinutes: dailyGoalMinutes,
+                              color: Colors.orange.shade700,
+                              isTr: isTr,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  // Breakdown Pills
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _CategoryBadge(
-                        label: 'Walking',
-                        minutes: state.walkingMinutes,
-                        icon: Icons.directions_walk_rounded,
-                        color: colorScheme.primary,
-                      ),
-                      _CategoryBadge(
-                        label: 'Cardio',
-                        minutes: state.cardioMinutes,
-                        icon: Icons.directions_run_rounded,
-                        color: colorScheme.tertiary,
-                      ),
-                      _CategoryBadge(
-                        label: 'Resistance',
-                        minutes: state.resistanceMinutes,
-                        icon: Icons.fitness_center_rounded,
-                        color: colorScheme.secondary,
-                      ),
-                      _CategoryBadge(
-                        label: 'Sport',
-                        minutes: state.sportMinutes,
-                        icon: Icons.sports_basketball_rounded,
-                        color: Colors.orange.shade700,
-                      ),
-                      if (state.otherMinutes > 0)
-                        _CategoryBadge(
-                          label: 'Other',
-                          minutes: state.otherMinutes,
-                          icon: Icons.accessibility_new_rounded,
-                          color: Colors.teal.shade700,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+                );
+              },
             ),
             const SizedBox(height: 16),
 
@@ -336,39 +417,71 @@ class ActivityScreen extends ConsumerWidget {
   }
 }
 
-class _CategoryBadge extends StatelessWidget {
-  const _CategoryBadge({
+class _ActivityCategoryRingTile extends StatelessWidget {
+  const _ActivityCategoryRingTile({
     required this.label,
     required this.minutes,
-    required this.icon,
+    required this.totalGoalMinutes,
     required this.color,
+    required this.isTr,
   });
 
   final String label;
   final int minutes;
-  final IconData icon;
+  final int totalGoalMinutes;
   final Color color;
+  final bool isTr;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<CaloriThemeTokens>();
+    final progress = totalGoalMinutes > 0
+        ? (minutes / totalGoalMinutes).clamp(0.0, 1.0)
+        : 0.0;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.25), width: 1),
+        color: tokens?.mutedSurface.withValues(alpha: 0.65) ??
+            colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: tokens?.borderOutline ?? colorScheme.outlineVariant,
+        ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Column(
         children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 5),
+          CaloriRingGauge(
+            progress: progress,
+            color: color,
+            trackColor: colorScheme.surface,
+            size: 38,
+            strokeWidth: 4.5,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  isTr ? '${minutes}dk' : '${minutes}m',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
           Text(
-            '$label: ${minutes}m',
-            style: TextStyle(
-              fontSize: 12,
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: color,
+              color: colorScheme.onSurface,
             ),
           ),
         ],

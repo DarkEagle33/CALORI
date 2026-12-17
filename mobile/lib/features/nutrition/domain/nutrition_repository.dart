@@ -240,6 +240,42 @@ class LocalDevelopmentNutritionRepository implements NutritionRepository {
         grams: 30.0,
       ),
     ),
+    Food(
+      id: 'out_kayseri_peynirli_sebzeli_pide',
+      code: 'out_kayseri_peynirli_sebzeli_pide',
+      nameEn: 'Kayseri Style Cheese & Vegetable Pide (1 Piece)',
+      nameTr: 'Kayseri Usulü Peynirli & Sebzeli Pide (1 Adet)',
+      category: 'out_kayseri',
+      nutritionPer100g: MacronutrientValues(
+        caloriesKcal: 258.0,
+        proteinGrams: 10.4,
+        carbsGrams: 32.4,
+        fatGrams: 9.4,
+      ),
+      defaultServing: FoodServing(
+        labelEn: '1 piece (250 g)',
+        labelTr: '1 adet (250 g)',
+        grams: 250.0,
+      ),
+    ),
+    Food(
+      id: 'out_kayseri_kiymali_pide',
+      code: 'out_kayseri_kiymali_pide',
+      nameEn: 'Kayseri Style Minced Beef Pide (1 Piece)',
+      nameTr: 'Kayseri Usulü Kıymalı Pide (1 Adet)',
+      category: 'out_kayseri',
+      nutritionPer100g: MacronutrientValues(
+        caloriesKcal: 268.0,
+        proteinGrams: 12.4,
+        carbsGrams: 30.0,
+        fatGrams: 10.6,
+      ),
+      defaultServing: FoodServing(
+        labelEn: '1 piece (260 g)',
+        labelTr: '1 adet (260 g)',
+        grams: 260.0,
+      ),
+    ),
   ];
 
   final Map<String, DailyNutritionSummary> _dailySummaries = {};

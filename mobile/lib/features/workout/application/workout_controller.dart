@@ -328,6 +328,75 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     state = state.copyWith(activeSession: updatedSession);
   }
 
+  /// Adds an exercise with explicit set/rep/weight details to today's active
+  /// workout session (automatically creating a session if none is active).
+  /// Used by Kibo interactive workout action cards.
+  void logExerciseWithSets({
+    required Exercise exercise,
+    required int setsCount,
+    required int reps,
+    required double weightKg,
+    bool markCompleted = true,
+  }) {
+    var session = state.activeSession;
+    if (session == null) {
+      final now = DateTime.now();
+      final dateKey = _workoutRepository is LocalDevelopmentWorkoutRepository
+          ? state.referenceDateKey
+          : '${now.year.toString().padLeft(4, '0')}-'
+              '${now.month.toString().padLeft(2, '0')}-'
+              '${now.day.toString().padLeft(2, '0')}';
+      session = WorkoutSession(
+        id: _nextId('session'),
+        dateKey: dateKey,
+        titleEn: 'Daily Workout',
+        titleTr: 'Günlük Antrenman',
+        startTime: now.toUtc(),
+        durationMinutes: 45,
+        isCompleted: false,
+        exercises: const [],
+      );
+    }
+
+    final sets = <WorkoutSet>[
+      for (var i = 0; i < setsCount.clamp(1, 12); i++)
+        WorkoutSet(
+          id: _nextId('set'),
+          setNumber: i + 1,
+          weightKg: weightKg,
+          reps: reps.clamp(1, 100),
+          rpe: 8.0,
+          isCompleted: markCompleted,
+        ),
+    ];
+
+    final existingIdx =
+        session.exercises.indexWhere((we) => we.exercise.id == exercise.id);
+    final updatedExercises = List<WorkoutExercise>.from(session.exercises);
+    if (existingIdx >= 0) {
+      updatedExercises[existingIdx] = updatedExercises[existingIdx].copyWith(
+        sets: sets,
+      );
+    } else {
+      updatedExercises.add(
+        WorkoutExercise(
+          id: _nextId('we'),
+          exercise: exercise,
+          sets: sets,
+        ),
+      );
+    }
+
+    final updatedSession = session.copyWith(exercises: updatedExercises);
+    _saveActiveSession(updatedSession);
+    state = state.copyWith(activeSession: updatedSession);
+    _kiboCompanion.triggerContextualReaction(
+      markCompleted
+          ? KiboContextualReaction.workoutSetCompleted
+          : KiboContextualReaction.workoutStarted,
+    );
+  }
+
   void removeExerciseFromActiveSession(String workoutExerciseId) {
     final session = state.activeSession;
     if (session == null) return;

@@ -12,6 +12,7 @@ import '../companion/domain/companion_models.dart';
 import '../companion/presentation/kibo_companion_banner.dart';
 import '../onboarding/application/onboarding_controller.dart';
 import 'application/custom_daily_targets_controller.dart';
+import 'application/hydration_settings_controller.dart';
 import 'application/image_acquisition_controller.dart';
 import 'application/nutrition_controller.dart';
 import 'domain/image_acquisition_models.dart';
@@ -19,6 +20,7 @@ import 'domain/nutrition_calculator.dart';
 import 'domain/nutrition_models.dart';
 import 'presentation/ai_photo_analysis_sheet.dart';
 import 'presentation/food_search_sheet.dart';
+import 'presentation/hydration_tracker_sheet.dart';
 
 /// Complete Nutrition Dashboard, Food Diary, Macronutrient Tracker, and AI Meal Photo Analysis screen.
 class NutritionScreen extends ConsumerWidget {
@@ -433,36 +435,175 @@ class NutritionScreen extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
 
-        // 2. Water Intake Entry Point
-        PremiumSectionCard(
-          leadingIcon: Icons.water_drop_outlined,
-          title: l10n.nutritionWaterSectionTitle,
-          subtitle: l10n.nutritionWaterSectionSubtitle,
-          trailing: Text(
-            '${summary.waterIntakeMl} ml',
-            key: const ValueKey('nutrition_water_intake_value'),
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: tokens?.hydrationAccent ?? colorScheme.primary,
-            ),
-          ),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                key: const ValueKey('nutrition_water_add_250_button'),
-                onPressed: controller.addWater250Ml,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(l10n.nutritionWaterAdd250Action),
+        // 2. Water Intake Circular Ring Card
+        Builder(
+          builder: (context) {
+            final isTr = languageCode == 'tr';
+            final hydrationSettings = ref.watch(hydrationSettingsProvider);
+            final analyticsState = ref.watch(analyticsControllerProvider);
+            final onboardingState = ref.watch(onboardingControllerProvider);
+            final latestWeightKg =
+                analyticsState.weightHistory.measurements.isNotEmpty
+                    ? analyticsState.weightHistory.measurements.last.weightKg
+                    : onboardingState
+                        .completedRecord?.bodyMeasurements.currentWeightKg;
+            final hydrationAccent =
+                tokens?.hydrationAccent ?? colorScheme.primary;
+            final waterTargetMl = hydrationSettings.resolveEffectiveTargetMl(
+              weightKg: latestWeightKg,
+            );
+            final waterProgress = waterTargetMl > 0
+                ? (summary.waterIntakeMl / waterTargetMl).clamp(0.0, 1.0)
+                : 0.0;
+            final streak =
+                hydrationSettings.currentStreakDays(state.selectedDateKey);
+
+            return PremiumSectionCard(
+              leadingIcon: Icons.water_drop_rounded,
+              title: l10n.nutritionWaterSectionTitle,
+              subtitle: streak > 0
+                  ? (isTr ? '🔥 $streak gün seri' : '🔥 $streak day streak')
+                  : l10n.nutritionWaterSectionSubtitle,
+              trailing: TextButton.icon(
+                key: const ValueKey('nutrition_water_customize_button'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => HydrationTrackerSheet.show(
+                  context,
+                  weightKg: latestWeightKg,
+                ),
+                icon: const Icon(Icons.tune_rounded, size: 16),
+                label: Text(isTr ? 'Özelleştir' : 'Customize'),
               ),
-              OutlinedButton(
-                key: const ValueKey('nutrition_water_reset_button'),
-                onPressed: controller.resetWaterIntake,
-                child: Text(l10n.nutritionWaterResetAction),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CaloriRingGauge(
+                        key: const ValueKey('nutrition_water_ring_gauge'),
+                        progress: waterProgress,
+                        color: hydrationAccent,
+                        trackColor: tokens?.mutedSurface ??
+                            colorScheme.surfaceContainerHighest,
+                        size: 84,
+                        strokeWidth: 8.5,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${(waterProgress * 100).round()}%',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: colorScheme.onSurface,
+                              ),
+                            ),
+                            Text(
+                              '${(summary.waterIntakeMl / 1000).toStringAsFixed(1)}L',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: hydrationAccent,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${summary.waterIntakeMl} ml',
+                              key: const ValueKey(
+                                'nutrition_water_intake_value',
+                              ),
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: hydrationAccent,
+                              ),
+                            ),
+                            Text(
+                              isTr
+                                  ? 'Hedef: $waterTargetMl ml'
+                                  : 'Target: $waterTargetMl ml',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('nutrition_water_add_250_button'),
+                        onPressed: () async {
+                          final newTotal = await controller.addWaterMl(
+                            250,
+                            targetMl: waterTargetMl,
+                          );
+                          if (newTotal != null) {
+                            await ref
+                                .read(hydrationSettingsProvider.notifier)
+                                .recordIntakeEvent(
+                                  dateKey: state.selectedDateKey,
+                                  amountMl: 250,
+                                  newTotalMl: newTotal,
+                                  effectiveTargetMl: waterTargetMl,
+                                  label: isTr ? 'Su Bardağı' : 'Water Glass',
+                                );
+                          }
+                        },
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(l10n.nutritionWaterAdd250Action),
+                      ),
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('nutrition_water_add_500_button'),
+                        onPressed: () async {
+                          final newTotal = await controller.addWaterMl(
+                            500,
+                            targetMl: waterTargetMl,
+                          );
+                          if (newTotal != null) {
+                            await ref
+                                .read(hydrationSettingsProvider.notifier)
+                                .recordIntakeEvent(
+                                  dateKey: state.selectedDateKey,
+                                  amountMl: 500,
+                                  newTotalMl: newTotal,
+                                  effectiveTargetMl: waterTargetMl,
+                                  label: isTr ? 'Küçük Şişe' : 'Small Bottle',
+                                );
+                          }
+                        },
+                        icon: const Icon(Icons.water_drop_rounded, size: 16),
+                        label: const Text('+500 ml'),
+                      ),
+                      OutlinedButton(
+                        key: const ValueKey('nutrition_water_reset_button'),
+                        onPressed: () async {
+                          await controller.resetWaterIntake();
+                          await ref
+                              .read(hydrationSettingsProvider.notifier)
+                              .clearDateLogs(state.selectedDateKey);
+                        },
+                        child: Text(l10n.nutritionWaterResetAction),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
         const SizedBox(height: 12),
 

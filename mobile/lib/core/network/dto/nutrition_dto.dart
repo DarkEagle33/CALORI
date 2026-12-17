@@ -106,8 +106,14 @@ class FoodCatalogItemDto {
 
   /// Converts DTO to domain [Food] model.
   Food toDomain() {
+    final isPiece =
+        (code != null && Food.pieceBasedCodes.contains(code)) ||
+        nameTr.toLowerCase().contains('(1 adet)') ||
+        nameEn.toLowerCase().contains('(1 piece)');
+    final gramsRounded = defaultPortionGrams.round();
     return Food(
       id: id,
+      code: code,
       nameEn: nameEn,
       nameTr: nameTr,
       nutritionPer100g: MacronutrientValues(
@@ -117,8 +123,8 @@ class FoodCatalogItemDto {
         fatGrams: fatPer100g,
       ),
       defaultServing: FoodServing(
-        labelEn: '${defaultPortionGrams.round()}g serving',
-        labelTr: '${defaultPortionGrams.round()}g porsiyon',
+        labelEn: isPiece ? '1 piece (${gramsRounded}g)' : '${gramsRounded}g serving',
+        labelTr: isPiece ? '1 adet (${gramsRounded}g)' : '${gramsRounded}g porsiyon',
         grams: defaultPortionGrams,
       ),
       category: category,
@@ -130,6 +136,7 @@ class FoodCatalogItemDto {
   static FoodCatalogItemDto fromDomain(Food food, {String category = 'general'}) {
     return FoodCatalogItemDto(
       id: food.id,
+      code: food.code,
       nameEn: food.nameEn,
       nameTr: food.nameTr,
       category: category,

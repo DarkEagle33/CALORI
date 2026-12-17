@@ -152,12 +152,16 @@ class FoodSearchSheet extends ConsumerStatefulWidget {
 class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _portionController = TextEditingController();
+  final TextEditingController _pieceCountController = TextEditingController(
+    text: '1',
+  );
   final TextEditingController _quickCaloriesController = TextEditingController();
   final TextEditingController _quickLabelController = TextEditingController();
   final TextEditingController _quickProteinController = TextEditingController();
   final TextEditingController _quickCarbsController = TextEditingController();
   final TextEditingController _quickFatController = TextEditingController();
   Food? _selectedFood;
+  bool _isPieceInputMode = false;
   late MealCategory _selectedCategory;
   late bool _isQuickCalorieMode;
   late bool _isEatingOutMode;
@@ -195,12 +199,44 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
   void dispose() {
     _searchController.dispose();
     _portionController.dispose();
+    _pieceCountController.dispose();
     _quickCaloriesController.dispose();
     _quickLabelController.dispose();
     _quickProteinController.dispose();
     _quickCarbsController.dispose();
     _quickFatController.dispose();
     super.dispose();
+  }
+
+  String _formatPieceCount(double pieces) {
+    if ((pieces - pieces.roundToDouble()).abs() < 0.001) {
+      return pieces.round().toString();
+    }
+    return pieces.toStringAsFixed(1);
+  }
+
+  double? _resolveEffectiveGrams(Food? food) {
+    if (food == null) return null;
+    if (_isPieceInputMode) {
+      final pieces = double.tryParse(
+        _pieceCountController.text.trim().replaceAll(',', '.'),
+      );
+      if (pieces == null || pieces <= 0) return null;
+      return pieces * food.defaultServing.grams;
+    }
+    return double.tryParse(
+      _portionController.text.trim().replaceAll(',', '.'),
+    );
+  }
+
+  void _setPieceCount(double pieces, Food food) {
+    final clamped = pieces.clamp(0.5, 20.0).toDouble();
+    setState(() {
+      _pieceCountController.text = _formatPieceCount(clamped);
+      _portionController.text =
+          (clamped * food.defaultServing.grams).toStringAsFixed(0);
+      _errorText = null;
+    });
   }
 
   void _selectFood(Food food) {
@@ -211,6 +247,8 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
     }
     setState(() {
       _selectedFood = food;
+      _isPieceInputMode = food.isPieceBased;
+      _pieceCountController.text = '1';
       _portionController.text = food.defaultServing.grams.toStringAsFixed(0);
       _errorText = null;
     });
@@ -220,9 +258,7 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
     final food = _selectedFood;
     if (food == null) return;
 
-    final parsedGrams = double.tryParse(
-      _portionController.text.trim().replaceAll(',', '.'),
-    );
+    final parsedGrams = _resolveEffectiveGrams(food);
     if (!NutritionCalculator.isValidPortionGrams(parsedGrams)) {
       setState(() {
         _errorText = l10n.nutritionErrorInvalidPortion;
@@ -299,10 +335,7 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
     final controller = ref.read(nutritionControllerProvider.notifier);
 
     final selectedFood = _selectedFood;
-    final parsedGrams = double.tryParse(
-          _portionController.text.trim().replaceAll(',', '.'),
-        ) ??
-        0.0;
+    final parsedGrams = _resolveEffectiveGrams(selectedFood) ?? 0.0;
     final previewMacros = selectedFood != null
         ? NutritionCalculator.calculateFoodPortion(selectedFood, parsedGrams)
         : MacronutrientValues.zero;
@@ -808,50 +841,192 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final presetGrams in <double>{
-                      50,
-                      selectedFood.defaultServing.grams,
-                      100,
-                      200,
-                    })
-                      ActionChip(
-                        key: ValueKey(
-                          'portion_preset_${presetGrams.toInt()}',
-                        ),
-                        label: Text('${presetGrams.toStringAsFixed(0)} g'),
-                        onPressed: () {
+                if (selectedFood.isPieceBased) ...[
+                  Row(
+                    children: [
+                      ChoiceChip(
+                        key: const ValueKey('portion_unit_piece_chip'),
+                        label: Text(languageCode == 'tr' ? 'Adet' : 'Piece'),
+                        selected: _isPieceInputMode,
+                        onSelected: (_) {
+                          if (_isPieceInputMode) return;
+                          final currentGrams = double.tryParse(
+                                _portionController.text
+                                    .trim()
+                                    .replaceAll(',', '.'),
+                              ) ??
+                              selectedFood.defaultServing.grams;
+                          final pieces = (currentGrams /
+                                  selectedFood.defaultServing.grams)
+                              .clamp(0.5, 20.0);
                           setState(() {
-                            _portionController.text =
-                                presetGrams.toStringAsFixed(0);
+                            _isPieceInputMode = true;
+                            _pieceCountController.text =
+                                _formatPieceCount(pieces);
                             _errorText = null;
                           });
                         },
                       ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('food_portion_grams_input'),
-                  controller: _portionController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        key: const ValueKey('portion_unit_gram_chip'),
+                        label: const Text('Gram'),
+                        selected: !_isPieceInputMode,
+                        onSelected: (_) {
+                          if (!_isPieceInputMode) return;
+                          final grams = _resolveEffectiveGrams(selectedFood) ??
+                              selectedFood.defaultServing.grams;
+                          setState(() {
+                            _isPieceInputMode = false;
+                            _portionController.text = grams.toStringAsFixed(0);
+                            _errorText = null;
+                          });
+                        },
+                      ),
+                    ],
                   ),
-                  onChanged: (_) {
-                    setState(() {
-                      _errorText = null;
-                    });
-                  },
-                  decoration: InputDecoration(
-                    labelText: l10n.nutritionPortionGramsLabel,
-                    suffixText: 'g',
-                    errorText: _errorText,
-                    isDense: true,
+                  const SizedBox(height: 10),
+                ],
+                if (_isPieceInputMode && selectedFood.isPieceBased) ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final presetPieces in const <double>[
+                        0.5,
+                        1,
+                        1.5,
+                        2,
+                        3,
+                      ])
+                        ActionChip(
+                          key: ValueKey(
+                            'piece_preset_${_formatPieceCount(presetPieces)}',
+                          ),
+                          label: Text(
+                            '${_formatPieceCount(presetPieces)} '
+                            '${languageCode == 'tr' ? 'Adet' : 'Piece'}',
+                          ),
+                          onPressed: () =>
+                              _setPieceCount(presetPieces, selectedFood),
+                        ),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      IconButton.filledTonal(
+                        key: const ValueKey('food_piece_decrement_button'),
+                        tooltip: languageCode == 'tr' ? 'Azalt' : 'Decrease',
+                        onPressed: () {
+                          final current = double.tryParse(
+                                _pieceCountController.text
+                                    .trim()
+                                    .replaceAll(',', '.'),
+                              ) ??
+                              1.0;
+                          _setPieceCount(current - 0.5, selectedFood);
+                        },
+                        icon: const Icon(Icons.remove_rounded),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('food_portion_pieces_input'),
+                          controller: _pieceCountController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          textAlign: TextAlign.center,
+                          onChanged: (value) {
+                            final pieces = double.tryParse(
+                              value.trim().replaceAll(',', '.'),
+                            );
+                            setState(() {
+                              if (pieces != null && pieces > 0) {
+                                _portionController.text = (pieces *
+                                        selectedFood.defaultServing.grams)
+                                    .toStringAsFixed(0);
+                              }
+                              _errorText = null;
+                            });
+                          },
+                          decoration: InputDecoration(
+                            labelText:
+                                languageCode == 'tr' ? 'Adet' : 'Pieces',
+                            suffixText:
+                                languageCode == 'tr' ? 'adet' : 'pc',
+                            helperText:
+                                '≈ ${parsedGrams.toStringAsFixed(0)} g',
+                            errorText: _errorText,
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filledTonal(
+                        key: const ValueKey('food_piece_increment_button'),
+                        tooltip: languageCode == 'tr' ? 'Artır' : 'Increase',
+                        onPressed: () {
+                          final current = double.tryParse(
+                                _pieceCountController.text
+                                    .trim()
+                                    .replaceAll(',', '.'),
+                              ) ??
+                              1.0;
+                          _setPieceCount(current + 0.5, selectedFood);
+                        },
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final presetGrams in <double>{
+                        50,
+                        selectedFood.defaultServing.grams,
+                        100,
+                        200,
+                      })
+                        ActionChip(
+                          key: ValueKey(
+                            'portion_preset_${presetGrams.toInt()}',
+                          ),
+                          label: Text('${presetGrams.toStringAsFixed(0)} g'),
+                          onPressed: () {
+                            setState(() {
+                              _portionController.text =
+                                  presetGrams.toStringAsFixed(0);
+                              _errorText = null;
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('food_portion_grams_input'),
+                    controller: _portionController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) {
+                      setState(() {
+                        _errorText = null;
+                      });
+                    },
+                    decoration: InputDecoration(
+                      labelText: l10n.nutritionPortionGramsLabel,
+                      suffixText: 'g',
+                      errorText: _errorText,
+                      isDense: true,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Text(
                   l10n.nutritionTargetMealCategoryLabel,
@@ -946,8 +1121,17 @@ class EditMealItemSheet extends ConsumerStatefulWidget {
 
 class _EditMealItemSheetState extends ConsumerState<EditMealItemSheet> {
   late final TextEditingController _portionController;
+  late final TextEditingController _pieceCountController;
+  late bool _isPieceInputMode;
   late MealCategory _selectedCategory;
   String? _errorText;
+
+  String _formatPieceCount(double pieces) {
+    if ((pieces - pieces.roundToDouble()).abs() < 0.001) {
+      return pieces.round().toString();
+    }
+    return pieces.toStringAsFixed(1);
+  }
 
   @override
   void initState() {
@@ -955,19 +1139,38 @@ class _EditMealItemSheetState extends ConsumerState<EditMealItemSheet> {
     _portionController = TextEditingController(
       text: widget.item.portionGrams.toStringAsFixed(0),
     );
+    _isPieceInputMode = widget.item.food.isPieceBased;
+    final defaultGrams = widget.item.food.defaultServing.grams;
+    final initialPieces =
+        defaultGrams > 0 ? widget.item.portionGrams / defaultGrams : 1.0;
+    _pieceCountController = TextEditingController(
+      text: _formatPieceCount(initialPieces),
+    );
     _selectedCategory = widget.item.category;
   }
 
   @override
   void dispose() {
     _portionController.dispose();
+    _pieceCountController.dispose();
     super.dispose();
   }
 
-  Future<void> _saveChanges(AppLocalizations l10n) async {
-    final parsedGrams = double.tryParse(
+  double? _resolveEffectiveGrams() {
+    if (_isPieceInputMode && widget.item.food.isPieceBased) {
+      final pieces = double.tryParse(
+        _pieceCountController.text.trim().replaceAll(',', '.'),
+      );
+      if (pieces == null || pieces <= 0) return null;
+      return pieces * widget.item.food.defaultServing.grams;
+    }
+    return double.tryParse(
       _portionController.text.trim().replaceAll(',', '.'),
     );
+  }
+
+  Future<void> _saveChanges(AppLocalizations l10n) async {
+    final parsedGrams = _resolveEffectiveGrams();
     if (!NutritionCalculator.isValidPortionGrams(parsedGrams)) {
       setState(() {
         _errorText = l10n.nutritionErrorInvalidPortion;
@@ -992,10 +1195,7 @@ class _EditMealItemSheetState extends ConsumerState<EditMealItemSheet> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final languageCode = Localizations.localeOf(context).languageCode;
-    final parsedGrams = double.tryParse(
-          _portionController.text.trim().replaceAll(',', '.'),
-        ) ??
-        0.0;
+    final parsedGrams = _resolveEffectiveGrams() ?? 0.0;
     final previewMacros = NutritionCalculator.calculateFoodPortion(
       widget.item.food,
       parsedGrams,
@@ -1028,20 +1228,85 @@ class _EditMealItemSheetState extends ConsumerState<EditMealItemSheet> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('edit_meal_item_portion_input'),
-                controller: _portionController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+              if (widget.item.food.isPieceBased && _isPieceInputMode)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    IconButton.filledTonal(
+                      onPressed: () {
+                        final current = double.tryParse(
+                              _pieceCountController.text
+                                  .trim()
+                                  .replaceAll(',', '.'),
+                            ) ??
+                            1.0;
+                        final next = (current - 0.5).clamp(0.5, 20.0);
+                        setState(() {
+                          _pieceCountController.text = _formatPieceCount(next);
+                          _portionController.text =
+                              (next * widget.item.food.defaultServing.grams)
+                                  .toStringAsFixed(0);
+                          _errorText = null;
+                        });
+                      },
+                      icon: const Icon(Icons.remove_rounded),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('edit_meal_item_pieces_input'),
+                        controller: _pieceCountController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        textAlign: TextAlign.center,
+                        onChanged: (_) => setState(() => _errorText = null),
+                        decoration: InputDecoration(
+                          labelText: languageCode == 'tr' ? 'Adet' : 'Pieces',
+                          suffixText: languageCode == 'tr' ? 'adet' : 'pc',
+                          helperText: '≈ ${parsedGrams.toStringAsFixed(0)} g',
+                          errorText: _errorText,
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      onPressed: () {
+                        final current = double.tryParse(
+                              _pieceCountController.text
+                                  .trim()
+                                  .replaceAll(',', '.'),
+                            ) ??
+                            1.0;
+                        final next = (current + 0.5).clamp(0.5, 20.0);
+                        setState(() {
+                          _pieceCountController.text = _formatPieceCount(next);
+                          _portionController.text =
+                              (next * widget.item.food.defaultServing.grams)
+                                  .toStringAsFixed(0);
+                          _errorText = null;
+                        });
+                      },
+                      icon: const Icon(Icons.add_rounded),
+                    ),
+                  ],
+                )
+              else
+                TextField(
+                  key: const ValueKey('edit_meal_item_portion_input'),
+                  controller: _portionController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: (_) => setState(() => _errorText = null),
+                  decoration: InputDecoration(
+                    labelText: l10n.nutritionPortionGramsLabel,
+                    suffixText: 'g',
+                    errorText: _errorText,
+                    isDense: true,
+                  ),
                 ),
-                onChanged: (_) => setState(() => _errorText = null),
-                decoration: InputDecoration(
-                  labelText: l10n.nutritionPortionGramsLabel,
-                  suffixText: 'g',
-                  errorText: _errorText,
-                  isDense: true,
-                ),
-              ),
               const SizedBox(height: 12),
               Text(
                 l10n.nutritionTargetMealCategoryLabel,

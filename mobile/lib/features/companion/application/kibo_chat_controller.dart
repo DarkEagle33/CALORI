@@ -9,11 +9,16 @@ import '../../activity/application/activity_controller.dart';
 import '../../analytics/application/analytics_controller.dart';
 import '../../analytics/domain/analytics_models.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../nutrition/application/custom_daily_targets_controller.dart';
+import '../../nutrition/application/hydration_settings_controller.dart';
 import '../../nutrition/application/nutrition_controller.dart';
+import '../../nutrition/domain/nutrition_repository.dart';
 import '../../onboarding/application/onboarding_controller.dart';
 import '../../onboarding/domain/onboarding_models.dart';
 import '../../workout/application/workout_controller.dart';
+import '../../workout/domain/workout_repository.dart';
 import '../domain/companion_models.dart';
+import '../domain/kibo_action_models.dart';
 import '../domain/kibo_chat_models.dart';
 import '../domain/kibo_local_conversation_engine.dart';
 import '../domain/remote_kibo_conversation_engine.dart';
@@ -375,6 +380,34 @@ class KiboChatController extends StateNotifier<KiboChatState> {
         appLocaleCode: appLocaleCode,
       );
 
+      // Parse any confirmable in-app actions (meals, workouts, water, targets)
+      final availableFoods = (() {
+        try {
+          final results = ref.read(nutritionControllerProvider).searchResults;
+          return results.isNotEmpty
+              ? results
+              : LocalDevelopmentNutritionRepository.devCatalogFoods;
+        } catch (_) {
+          return LocalDevelopmentNutritionRepository.devCatalogFoods;
+        }
+      })();
+      final availableExercises = (() {
+        try {
+          final results = ref.read(workoutControllerProvider).filteredExercises;
+          return results.isNotEmpty
+              ? results
+              : LocalDevelopmentWorkoutRepository.devExerciseCatalog;
+        } catch (_) {
+          return LocalDevelopmentWorkoutRepository.devExerciseCatalog;
+        }
+      })();
+
+      final proposedActions = KiboActionParser.parseUserMessage(
+        rawMessage: promptText,
+        availableFoods: availableFoods,
+        availableExercises: availableExercises,
+      );
+
       final response = await engine.generateReply(
         userMessage: promptText,
         context: contextSnapshot,
@@ -383,16 +416,28 @@ class KiboChatController extends StateNotifier<KiboChatState> {
 
       if (!mounted) return;
 
+      final isTr = response.languageCode.toLowerCase().startsWith('tr');
+      final effectiveContent = proposedActions.isNotEmpty &&
+              (response.intent == KiboIntent.outOfScope ||
+                  response.intent == KiboIntent.generalFitness)
+          ? (isTr
+              ? 'Harika! Aşağıdaki güncellemeleri senin için hazırladım. Onaylamak için karta dokunman yeterli.'
+              : 'Got it! I prepared the updates below for you — tap to confirm and apply.')
+          : response.content;
+
       final assistantMessage = KiboChatMessage(
         id: _nextId('kibo'),
         role: KiboChatRole.assistant,
-        content: response.content,
+        content: effectiveContent,
         createdAt: DateTime.now(),
         intent: response.intent,
         isMockResponse: response.isMockResponse,
         languageCode: response.languageCode,
-        recommendedAnimationState: response.recommendedAnimationState,
+        recommendedAnimationState: proposedActions.isNotEmpty
+            ? KiboAnimationState.encouraging
+            : response.recommendedAnimationState,
         recommendedExpression: response.recommendedExpression,
+        proposedActions: proposedActions,
       );
 
       ref
@@ -434,6 +479,139 @@ class KiboChatController extends StateNotifier<KiboChatState> {
     } catch (_) {
       // Non-fatal: user can still start a new conversation cleanly.
     }
+  }
+
+  /// Executes a user-confirmed [KiboProposedAction] against the corresponding
+  /// CALORI controller (nutrition, hydration, workout, or daily targets).
+  Future<bool> executeProposedAction({
+    required String messageId,
+    required String actionId,
+  }) async {
+    KiboProposedAction? targetAction;
+    for (final msg in state.messages) {
+      if (msg.id == messageId) {
+        for (final action in msg.proposedActions) {
+          if (action.id == actionId) {
+            targetAction = action;
+            break;
+          }
+        }
+      }
+    }
+    if (targetAction == null || targetAction.status != KiboActionStatus.pending) {
+      return false;
+    }
+
+    _updateActionStatus(messageId, actionId, KiboActionStatus.applying);
+
+    var success = false;
+    try {
+      switch (targetAction.type) {
+        case KiboActionType.logMeal:
+          if (targetAction.food != null &&
+              targetAction.portionGrams != null &&
+              targetAction.mealCategory != null) {
+            success = await ref
+                .read(nutritionControllerProvider.notifier)
+                .addFoodToMeal(
+                  food: targetAction.food!,
+                  portionGrams: targetAction.portionGrams!,
+                  category: targetAction.mealCategory!,
+                );
+          } else if (targetAction.quickCaloriesKcal != null &&
+              targetAction.mealCategory != null) {
+            success = await ref
+                .read(nutritionControllerProvider.notifier)
+                .addQuickCalorieEntry(
+                  caloriesKcal: targetAction.quickCaloriesKcal!,
+                  category: targetAction.mealCategory!,
+                  label: targetAction.quickMealLabel ?? '',
+                );
+          }
+        case KiboActionType.logWater:
+          final delta = targetAction.waterDeltaMl ?? 250;
+          final hydrationSettings = ref.read(hydrationSettingsProvider);
+          final targetMl = hydrationSettings.resolveEffectiveTargetMl();
+          final dateKey = ref.read(nutritionControllerProvider).selectedDateKey;
+          final newTotal = await ref
+              .read(nutritionControllerProvider.notifier)
+              .addWaterMl(delta, targetMl: targetMl);
+          if (newTotal != null) {
+            await ref.read(hydrationSettingsProvider.notifier).recordIntakeEvent(
+                  dateKey: dateKey,
+                  amountMl: delta,
+                  newTotalMl: newTotal,
+                  effectiveTargetMl: targetMl,
+                  label: 'Kibo',
+                );
+            success = true;
+          }
+        case KiboActionType.logWorkoutExercise:
+          if (targetAction.exercise != null) {
+            ref.read(workoutControllerProvider.notifier).logExerciseWithSets(
+                  exercise: targetAction.exercise!,
+                  setsCount: targetAction.setsCount ?? 3,
+                  reps: targetAction.reps ?? 10,
+                  weightKg: targetAction.weightKg ?? 0.0,
+                  markCompleted: targetAction.markSetsCompleted,
+                );
+            success = true;
+          }
+        case KiboActionType.updateHydrationTarget:
+          if (targetAction.newWaterTargetMl != null) {
+            await ref.read(hydrationSettingsProvider.notifier).setCustomTarget(
+                  enabled: true,
+                  targetMl: targetAction.newWaterTargetMl!,
+                );
+            success = true;
+          }
+        case KiboActionType.toggleActiveDayBoost:
+          if (targetAction.activeDayBoostEnabled != null) {
+            await ref
+                .read(customDailyTargetsProvider.notifier)
+                .setActiveDayBoost(targetAction.activeDayBoostEnabled!);
+            success = true;
+          }
+      }
+    } catch (_) {
+      success = false;
+    }
+
+    if (!mounted) return success;
+    _updateActionStatus(
+      messageId,
+      actionId,
+      success ? KiboActionStatus.applied : KiboActionStatus.pending,
+    );
+    if (success) {
+      ref
+          .read(kiboCompanionProvider.notifier)
+          .setAnimationState(KiboAnimationState.happy);
+    }
+    return success;
+  }
+
+  /// Dismisses a proposed action card without applying changes.
+  void dismissProposedAction({
+    required String messageId,
+    required String actionId,
+  }) {
+    _updateActionStatus(messageId, actionId, KiboActionStatus.dismissed);
+  }
+
+  void _updateActionStatus(
+    String messageId,
+    String actionId,
+    KiboActionStatus nextStatus,
+  ) {
+    final updatedMessages = state.messages.map((msg) {
+      if (msg.id != messageId) return msg;
+      final updatedActions = msg.proposedActions
+          .map((a) => a.id == actionId ? a.copyWith(status: nextStatus) : a)
+          .toList(growable: false);
+      return msg.copyWith(proposedActions: updatedActions);
+    }).toList(growable: false);
+    state = state.copyWith(messages: updatedMessages);
   }
 
   /// Clears all messages in the current session and resets to the empty state.

@@ -91,6 +91,7 @@ class FoodServing {
 class Food {
   const Food({
     required this.id,
+    this.code,
     required this.nameEn,
     required this.nameTr,
     required this.nutritionPer100g,
@@ -99,13 +100,31 @@ class Food {
     this.isDevelopmentMockData = true,
   });
 
+  static const Set<String> pieceBasedCodes = <String>{
+    'out_kayseri_peynirli_sebzeli_pide',
+    'out_kayseri_kiymali_pide',
+    'out_lahmacun_rest',
+  };
+
   final String id;
+  final String? code;
   final String nameEn;
   final String nameTr;
   final MacronutrientValues nutritionPer100g;
   final FoodServing defaultServing;
   final String category;
   final bool isDevelopmentMockData;
+
+  /// Whether this food defaults to piece-based (`adet`) portion selection
+  /// instead of raw gram entry, converting `pieces * defaultServing.grams`.
+  bool get isPieceBased {
+    if (code != null && pieceBasedCodes.contains(code)) {
+      return true;
+    }
+    final trLower = nameTr.toLowerCase();
+    final enLower = nameEn.toLowerCase();
+    return trLower.contains('(1 adet)') || enLower.contains('(1 piece)');
+  }
 
   String localizedName(String languageCode) {
     return languageCode == 'tr' ? nameTr : nameEn;

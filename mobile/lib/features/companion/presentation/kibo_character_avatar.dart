@@ -12,23 +12,73 @@ typedef KiboRiveRendererBuilder = Widget Function(
 
 /// Rive-ready character slot for Kibo.
 ///
-/// Uses a temporary 3D-proportioned vector illustration when [riveBuilder] is null,
-/// allowing future Rive `.riv` state machines to drop in without modifying screens.
-/// Kibo's colors are strictly fixed via [KiboCharacterColors] and never change with
-/// the application theme.
+/// Renders the approved 3D mascot portrait assets (`assets/kibo/kibo_*.jpg`)
+/// with smooth [AnimatedSwitcher] state transitions and graceful vector fallback,
+/// while preserving [riveBuilder] so future Rive `.riv` state machines can drop in
+/// without modifying screens.
 class KiboCharacterSlot extends StatelessWidget {
   const KiboCharacterSlot({
     super.key,
     required this.animationState,
     required this.expression,
     this.size = 58,
+    this.isHydrationMode = false,
+    this.ringAccentColor,
     this.riveBuilder,
   });
 
   final KiboAnimationState animationState;
   final KiboFacialExpression expression;
   final double size;
+  final bool isHydrationMode;
+  final Color? ringAccentColor;
   final KiboRiveRendererBuilder? riveBuilder;
+
+  /// Resolves the canonical 3D mascot asset path for a given mood/state.
+  static String assetPathForState(
+    KiboAnimationState animationState, {
+    bool isHydrationMode = false,
+  }) {
+    if (isHydrationMode && animationState != KiboAnimationState.happy) {
+      return 'assets/kibo/kibo_hydration.jpg';
+    }
+    switch (animationState) {
+      case KiboAnimationState.happy:
+        return 'assets/kibo/kibo_happy.jpg';
+      case KiboAnimationState.thinking:
+        return 'assets/kibo/kibo_thinking.jpg';
+      case KiboAnimationState.workout:
+        return 'assets/kibo/kibo_workout.jpg';
+      case KiboAnimationState.resting:
+        return 'assets/kibo/kibo_resting.jpg';
+      case KiboAnimationState.idle:
+      case KiboAnimationState.encouraging:
+        return 'assets/kibo/kibo_encouraging.jpg';
+    }
+  }
+
+  /// Resolves a cohesive accent ring color for each Kibo mood state.
+  static Color accentColorForState(
+    KiboAnimationState animationState, {
+    bool isHydrationMode = false,
+  }) {
+    if (isHydrationMode && animationState != KiboAnimationState.happy) {
+      return const Color(0xFF0EA5E9);
+    }
+    switch (animationState) {
+      case KiboAnimationState.happy:
+        return const Color(0xFFF59E0B);
+      case KiboAnimationState.thinking:
+        return const Color(0xFF8B5CF6);
+      case KiboAnimationState.workout:
+        return const Color(0xFF10B981);
+      case KiboAnimationState.resting:
+        return const Color(0xFF6366F1);
+      case KiboAnimationState.idle:
+      case KiboAnimationState.encouraging:
+        return KiboCharacterColors.outfitForestGreen;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,15 +90,55 @@ class KiboCharacterSlot extends StatelessWidget {
       );
     }
 
+    final assetPath = assetPathForState(
+      animationState,
+      isHydrationMode: isHydrationMode,
+    );
+    final accent = ringAccentColor ??
+        accentColorForState(
+          animationState,
+          isHydrationMode: isHydrationMode,
+        );
+
     return Semantics(
       label: 'Kibo Red Panda Companion (${animationState.stateMachineKey})',
-      child: SizedBox(
+      child: Container(
         width: size,
         height: size,
-        child: CustomPaint(
-          painter: _KiboRedPandaPlaceholderPainter(
-            animationState: animationState,
-            expression: expression,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: KiboCharacterColors.furCream,
+          border: Border.all(
+            color: accent.withValues(alpha: 0.55),
+            width: size >= 52 ? 2.2 : 1.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: accent.withValues(alpha: 0.16),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: ClipOval(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: Image.asset(
+              assetPath,
+              key: ValueKey<String>(assetPath),
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => CustomPaint(
+                size: Size.square(size),
+                painter: _KiboRedPandaPlaceholderPainter(
+                  animationState: animationState,
+                  expression: expression,
+                ),
+              ),
+            ),
           ),
         ),
       ),

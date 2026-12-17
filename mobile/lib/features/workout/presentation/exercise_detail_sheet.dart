@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/theme/calori_theme_palette.dart';
 import '../domain/exercise_guide_catalog.dart';
+import '../domain/exercise_media_catalog.dart';
 import '../domain/workout_models.dart';
 import 'anatomical_muscle_map.dart';
 import 'exercise_catalog_sheet.dart';
+import 'exercise_demo_player.dart';
 
 /// Rich Exercise Detail modal displaying the front/back interactive anatomical
 /// muscle map, numbered execution steps, breathing/tempo cue, and common mistakes.
@@ -109,7 +111,20 @@ class ExerciseDetailSheet extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // 1. Anatomical Front & Back Muscle Map
+              // 0. Real 2-Frame Exercise Demonstration Photo Player (Path 1)
+              if (ExerciseMediaCatalog.resolveForExercise(exercise) != null) ...[
+                Text(
+                  isTr ? 'Uygulama Gösterimi' : 'Exercise Demonstration',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ExerciseDemoPlayer(exercise: exercise),
+                const SizedBox(height: 14),
+              ],
+
+              // 1. V2 3D Anatomical Front & Back Muscle Map
               Text(
                 isTr ? 'Çalışan Kas Grupları' : 'Target Muscle Groups',
                 style: theme.textTheme.titleSmall?.copyWith(
