@@ -298,6 +298,18 @@ class LocalDevelopmentWorkoutRepository implements WorkoutRepository {
           'Dirsekleri hafif bükülü tutup dambılları omuz hizasına kaldırın ve kontrollü indirin.',
     ),
     Exercise(
+      id: 'ex_cable_front_raise',
+      nameEn: 'Cable Front Raise',
+      nameTr: 'Cable Front Raise (Kablo Ön Omuz)',
+      muscleGroups: [MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.cable,
+      category: ExerciseCategory.isolation,
+      instructionsEn:
+          'Hold low-pulley handle with straight arm and raise smoothly to shoulder level.',
+      instructionsTr:
+          'Alt kabloyu düz kolla tutup omuz hizasına kontrollü kaldırın ve yavaşça indirin.',
+    ),
+    Exercise(
       id: 'ex_db_shoulder_press',
       nameEn: 'Seated Dumbbell Shoulder Press',
       nameTr: 'Oturarak Dambıl Omuz Pres',

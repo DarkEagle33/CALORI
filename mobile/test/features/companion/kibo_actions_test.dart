@@ -3,9 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:calori_mobile/core/config/app_environment_config.dart';
 import 'package:calori_mobile/core/localization/app_localizations.dart';
+import 'package:calori_mobile/core/network/api_exceptions.dart';
+import 'package:calori_mobile/core/network/calori_api_client.dart';
 import 'package:calori_mobile/features/companion/application/kibo_chat_controller.dart';
 import 'package:calori_mobile/features/companion/domain/kibo_action_models.dart';
+import 'package:calori_mobile/features/companion/domain/kibo_chat_models.dart';
+import 'package:calori_mobile/features/companion/domain/remote_kibo_conversation_engine.dart';
 import 'package:calori_mobile/features/companion/presentation/kibo_chat_screen.dart';
 import 'package:calori_mobile/features/nutrition/application/custom_daily_targets_controller.dart';
 import 'package:calori_mobile/features/nutrition/application/hydration_settings_controller.dart';
@@ -209,5 +214,59 @@ void main() {
         );
       },
     );
+
+    test(
+      'RemoteKiboConversationEngine timeout falls back gracefully without losing action cards or answers',
+      () async {
+        final failingRemoteEngine = _FailingRemoteKiboEngine(
+          CaloriApiClient(
+            config: const AppEnvironmentConfig(
+              apiBaseUrl: 'http://127.0.0.1:8000',
+            ),
+          ),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            kiboChatEngineProvider.overrideWithValue(failingRemoteEngine),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        // 1. Action command must succeed immediately without hitting remote timeout
+        await container.read(kiboChatControllerProvider.notifier).sendMessage(
+              'Akşam yemeğinde 2 adet kıymalı pide yedim',
+              appLocaleCode: 'tr',
+            );
+        final actionState = container.read(kiboChatControllerProvider);
+        expect(actionState.status, KiboChatStatus.success);
+        expect(actionState.hasError, isFalse);
+        expect(actionState.messages.last.proposedActions, isNotEmpty);
+
+        // 2. General question when remote engine times out must fall back to local grounded reply
+        await container.read(kiboChatControllerProvider.notifier).sendMessage(
+              'Bugün beslenme durumum nasıl?',
+              appLocaleCode: 'tr',
+            );
+        final questionState = container.read(kiboChatControllerProvider);
+        expect(questionState.status, KiboChatStatus.success);
+        expect(questionState.hasError, isFalse);
+        expect(questionState.messages.last.role, KiboChatRole.assistant);
+        expect(questionState.messages.last.content.trim(), isNotEmpty);
+      },
+    );
   });
+}
+
+class _FailingRemoteKiboEngine extends RemoteKiboConversationEngine {
+  _FailingRemoteKiboEngine(super.apiClient);
+
+  @override
+  Future<KiboEngineResponse> generateReply({
+    required String userMessage,
+    required KiboUserContextSnapshot context,
+    required List<KiboChatMessage> history,
+  }) async {
+    throw const CaloriTimeoutException('Simulated Render cold-start timeout');
+  }
 }

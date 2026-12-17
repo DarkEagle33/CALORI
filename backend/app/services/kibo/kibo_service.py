@@ -15,6 +15,7 @@ from app.services.kibo.context_builder import build_kibo_user_context
 from app.services.kibo.interface import (
     KiboChatRequest,
     KiboConfigurationError,
+    KiboError,
     KiboProvider,
     KiboProviderUnavailableError,
     KiboRateLimitError,
@@ -183,6 +184,8 @@ async def send_kibo_message(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.message) from exc
     except KiboConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.message) from exc
+    except KiboError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.message) from exc
 
     output_check = validate_assistant_output(
         result.content,

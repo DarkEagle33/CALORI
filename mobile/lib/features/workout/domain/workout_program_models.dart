@@ -11,6 +11,8 @@ class WorkoutProgramExercise {
     required this.targetRepsMin,
     required this.targetRepsMax,
     this.restSeconds = 90,
+    this.targetWeightKg,
+    this.supersetGroupId,
   });
 
   final String exerciseId;
@@ -18,10 +20,43 @@ class WorkoutProgramExercise {
   final int targetRepsMin;
   final int targetRepsMax;
   final int restSeconds;
+  final double? targetWeightKg;
+  final String? supersetGroupId;
 
-  String get repRangeLabel => targetRepsMin == targetRepsMax
-      ? '$targetSets×$targetRepsMin'
-      : '$targetSets×$targetRepsMin–$targetRepsMax';
+  String get repRangeLabel {
+    final reps = targetRepsMin == targetRepsMax
+        ? '$targetSets×$targetRepsMin'
+        : '$targetSets×$targetRepsMin–$targetRepsMax';
+    if (targetWeightKg != null && targetWeightKg! > 0) {
+      return '$reps • ${targetWeightKg!.toStringAsFixed(targetWeightKg! % 1 == 0 ? 0 : 1)} kg';
+    }
+    return reps;
+  }
+
+  WorkoutProgramExercise copyWith({
+    String? exerciseId,
+    int? targetSets,
+    int? targetRepsMin,
+    int? targetRepsMax,
+    int? restSeconds,
+    double? targetWeightKg,
+    bool clearTargetWeight = false,
+    String? supersetGroupId,
+    bool clearSupersetGroup = false,
+  }) {
+    return WorkoutProgramExercise(
+      exerciseId: exerciseId ?? this.exerciseId,
+      targetSets: targetSets ?? this.targetSets,
+      targetRepsMin: targetRepsMin ?? this.targetRepsMin,
+      targetRepsMax: targetRepsMax ?? this.targetRepsMax,
+      restSeconds: restSeconds ?? this.restSeconds,
+      targetWeightKg:
+          clearTargetWeight ? null : (targetWeightKg ?? this.targetWeightKg),
+      supersetGroupId: clearSupersetGroup
+          ? null
+          : (supersetGroupId ?? this.supersetGroupId),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'exerciseId': exerciseId,
@@ -29,6 +64,8 @@ class WorkoutProgramExercise {
         'targetRepsMin': targetRepsMin,
         'targetRepsMax': targetRepsMax,
         'restSeconds': restSeconds,
+        if (targetWeightKg != null) 'targetWeightKg': targetWeightKg,
+        if (supersetGroupId != null) 'supersetGroupId': supersetGroupId,
       };
 
   factory WorkoutProgramExercise.fromJson(Map<String, dynamic> json) {
@@ -38,6 +75,8 @@ class WorkoutProgramExercise {
       targetRepsMin: (json['targetRepsMin'] as num?)?.toInt() ?? 8,
       targetRepsMax: (json['targetRepsMax'] as num?)?.toInt() ?? 10,
       restSeconds: (json['restSeconds'] as num?)?.toInt() ?? 90,
+      targetWeightKg: (json['targetWeightKg'] as num?)?.toDouble(),
+      supersetGroupId: json['supersetGroupId'] as String?,
     );
   }
 }

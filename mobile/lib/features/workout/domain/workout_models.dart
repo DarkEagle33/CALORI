@@ -131,12 +131,17 @@ class WorkoutExercise {
     required this.exercise,
     required this.sets,
     this.notes,
+    this.supersetGroupId,
   });
 
   final String id;
   final Exercise exercise;
   final List<WorkoutSet> sets;
   final String? notes;
+  final String? supersetGroupId;
+
+  bool get isSuperset =>
+      supersetGroupId != null && supersetGroupId!.isNotEmpty;
 
   int get completedSetsCount =>
       WorkoutCalculator.calculateExerciseCompletedSets(this);
@@ -152,12 +157,17 @@ class WorkoutExercise {
     Exercise? exercise,
     List<WorkoutSet>? sets,
     String? notes,
+    String? supersetGroupId,
+    bool clearSupersetGroup = false,
   }) {
     return WorkoutExercise(
       id: id ?? this.id,
       exercise: exercise ?? this.exercise,
       sets: sets ?? this.sets,
       notes: notes ?? this.notes,
+      supersetGroupId: clearSupersetGroup
+          ? null
+          : (supersetGroupId ?? this.supersetGroupId),
     );
   }
 }

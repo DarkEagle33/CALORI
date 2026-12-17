@@ -371,5 +371,62 @@ void main() {
         throwsA(isA<CaloriEnvironmentConfigurationException>()),
       );
     });
+
+    test('Retries transient 502/503 cold-start responses and succeeds once backend wakes', () async {
+      var attempts = 0;
+      final mockClient = MockHttpClient((req) async {
+        attempts += 1;
+        if (attempts < 3) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('{"detail": "Service waking up"}')),
+            503,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(utf8.encode('{"awake": true}')),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final apiClient = CaloriApiClient(
+        config: config,
+        httpClient: mockClient,
+        tokenProvider: () async => testToken,
+      );
+
+      final result = await apiClient.get('/profile/me') as Map<String, dynamic>?;
+      expect(result?['awake'], isTrue);
+      expect(attempts, 3);
+    });
+
+    test('warmUpBackend pings root /health and throttles redundant pings', () async {
+      final mockClient = MockHttpClient((req) async {
+        return http.StreamedResponse(
+          Stream.value(utf8.encode('{"status": "ok"}')),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final apiClient = CaloriApiClient(
+        config: config,
+        httpClient: mockClient,
+        tokenProvider: null,
+      );
+
+      final ok1 = await apiClient.warmUpBackend();
+      final ok2 = await apiClient.warmUpBackend();
+
+      expect(ok1, isTrue);
+      expect(ok2, isTrue);
+      expect(mockClient.recordedRequests.length, 1);
+      expect(mockClient.recordedRequests.first.url.path, '/health');
+      expect(
+        mockClient.recordedRequests.first.headers.containsKey('Authorization'),
+        isFalse,
+      );
+    });
   });
 }

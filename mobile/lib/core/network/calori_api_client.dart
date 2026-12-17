@@ -32,11 +32,75 @@ class CaloriApiClient {
     required this.config,
     http.Client? httpClient,
     this.tokenProvider,
-  }) : _httpClient = httpClient ?? http.Client();
+    this.maxColdStartRetries = 2,
+    Duration? retryBaseDelay,
+  })  : _httpClient = httpClient ?? http.Client(),
+        _retryBaseDelay = retryBaseDelay ??
+            (config.receiveTimeout < const Duration(seconds: 1)
+                ? const Duration(milliseconds: 10)
+                : const Duration(seconds: 2));
 
   final AppEnvironmentConfig config;
   final http.Client _httpClient;
   final AuthTokenProvider? tokenProvider;
+
+  /// Number of automatic retries for transient Render cold-start failures
+  /// (HTTP 502/503/504, socket/connection errors, and idempotent GET timeouts).
+  final int maxColdStartRetries;
+  final Duration _retryBaseDelay;
+
+  Future<bool>? _inFlightWarmUp;
+  DateTime? _lastWarmUpSuccessAt;
+
+  /// Silently pings the root `/health` endpoint to wake a sleeping backend
+  /// (e.g. Render Free Tier spin-down) on app launch or resume.
+  ///
+  /// Deduplicates concurrent calls and skips redundant pings within 5 minutes
+  /// of a successful response. Never throws.
+  Future<bool> warmUpBackend({
+    Duration timeout = const Duration(seconds: 65),
+  }) {
+    final lastOk = _lastWarmUpSuccessAt;
+    if (lastOk != null &&
+        DateTime.now().difference(lastOk) < const Duration(minutes: 5)) {
+      return Future<bool>.value(true);
+    }
+    if (_inFlightWarmUp != null) {
+      return _inFlightWarmUp!;
+    }
+
+    final future = _performWarmUp(timeout: timeout);
+    _inFlightWarmUp = future;
+    future.whenComplete(() {
+      if (identical(_inFlightWarmUp, future)) {
+        _inFlightWarmUp = null;
+      }
+    });
+    return future;
+  }
+
+  Future<bool> _performWarmUp({required Duration timeout}) async {
+    final cleanBase = config.apiBaseUrl.endsWith('/')
+        ? config.apiBaseUrl.substring(0, config.apiBaseUrl.length - 1)
+        : config.apiBaseUrl;
+    final healthUri = Uri.parse('$cleanBase/health');
+
+    _logRequest('GET', healthUri);
+    try {
+      final response = await _httpClient
+          .get(healthUri, headers: const {'Accept': 'application/json'})
+          .timeout(timeout);
+      _logResponse('GET', healthUri, response.statusCode, 0);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        _lastWarmUpSuccessAt = DateTime.now();
+        return true;
+      }
+      return false;
+    } catch (e) {
+      _logError('GET', healthUri, 'Warm-up ping failed (non-fatal): $e');
+      return false;
+    }
+  }
 
   /// Closes the underlying HTTP client.
   void close() {
@@ -339,80 +403,144 @@ class CaloriApiClient {
       encodedBody = body is String ? body : jsonEncode(body);
     }
 
-    final stopwatch = Stopwatch()..start();
-    _logRequest(method, uri);
+    final upperMethod = method.toUpperCase();
+    final isIdempotent =
+        upperMethod == 'GET' || upperMethod == 'PUT' || upperMethod == 'DELETE';
+    final effectiveTimeout = timeout ?? config.receiveTimeout;
 
-    try {
-      final effectiveTimeout = timeout ?? config.receiveTimeout;
-      http.Response response;
+    for (var attempt = 0; attempt <= maxColdStartRetries; attempt++) {
+      final stopwatch = Stopwatch()..start();
+      _logRequest(method, uri);
 
-      switch (method.toUpperCase()) {
-        case 'GET':
-          response = await _httpClient
-              .get(uri, headers: effectiveHeaders)
-              .timeout(effectiveTimeout);
-          break;
-        case 'POST':
-          response = await _httpClient
-              .post(uri, headers: effectiveHeaders, body: encodedBody)
-              .timeout(effectiveTimeout);
-          break;
-        case 'PUT':
-          response = await _httpClient
-              .put(uri, headers: effectiveHeaders, body: encodedBody)
-              .timeout(effectiveTimeout);
-          break;
-        case 'PATCH':
-          response = await _httpClient
-              .patch(uri, headers: effectiveHeaders, body: encodedBody)
-              .timeout(effectiveTimeout);
-          break;
-        case 'DELETE':
-          response = await _httpClient
-              .delete(uri, headers: effectiveHeaders, body: encodedBody)
-              .timeout(effectiveTimeout);
-          break;
-        default:
-          throw UnsupportedError('HTTP method $method is not supported.');
+      try {
+        http.Response response;
+
+        switch (upperMethod) {
+          case 'GET':
+            response = await _httpClient
+                .get(uri, headers: effectiveHeaders)
+                .timeout(effectiveTimeout);
+            break;
+          case 'POST':
+            response = await _httpClient
+                .post(uri, headers: effectiveHeaders, body: encodedBody)
+                .timeout(effectiveTimeout);
+            break;
+          case 'PUT':
+            response = await _httpClient
+                .put(uri, headers: effectiveHeaders, body: encodedBody)
+                .timeout(effectiveTimeout);
+            break;
+          case 'PATCH':
+            response = await _httpClient
+                .patch(uri, headers: effectiveHeaders, body: encodedBody)
+                .timeout(effectiveTimeout);
+            break;
+          case 'DELETE':
+            response = await _httpClient
+                .delete(uri, headers: effectiveHeaders, body: encodedBody)
+                .timeout(effectiveTimeout);
+            break;
+          default:
+            throw UnsupportedError('HTTP method $method is not supported.');
+        }
+
+        stopwatch.stop();
+        _logResponse(
+          method,
+          uri,
+          response.statusCode,
+          stopwatch.elapsedMilliseconds,
+        );
+
+        // Retry on 502/503/504 (typical Render cold-start gateway responses)
+        final isTransientGateway = response.statusCode == 502 ||
+            response.statusCode == 503 ||
+            response.statusCode == 504;
+        if (isTransientGateway && attempt < maxColdStartRetries) {
+          final delay = _retryBaseDelay * (attempt + 1);
+          _logError(
+            method,
+            uri,
+            'Transient HTTP ${response.statusCode} (backend waking up); retrying in ${delay.inMilliseconds}ms (attempt ${attempt + 1}/$maxColdStartRetries)',
+          );
+          await Future<void>.delayed(delay);
+          continue;
+        }
+
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          _lastWarmUpSuccessAt = DateTime.now();
+        }
+        return _handleResponse(response, uri, method);
+      } on TimeoutException catch (e) {
+        if (isIdempotent && attempt < maxColdStartRetries) {
+          final delay = _retryBaseDelay * (attempt + 1);
+          _logError(
+            method,
+            uri,
+            'Request timed out (backend waking up); retrying in ${delay.inMilliseconds}ms (attempt ${attempt + 1}/$maxColdStartRetries)',
+          );
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        _logError(method, uri, 'Request timed out: $e');
+        throw CaloriTimeoutException(
+          'Request timed out after $effectiveTimeout',
+          cause: e,
+          uri: uri,
+          duration: effectiveTimeout,
+        );
+      } on SocketException catch (e) {
+        if (attempt < maxColdStartRetries) {
+          final delay = _retryBaseDelay * (attempt + 1);
+          _logError(
+            method,
+            uri,
+            'Network socket failure (retrying in ${delay.inMilliseconds}ms): $e',
+          );
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        _logError(method, uri, 'Network socket failure: $e');
+        throw CaloriNetworkException(
+          'Cannot connect to backend server: ${e.message}',
+          cause: e,
+          uri: uri,
+        );
+      } on http.ClientException catch (e) {
+        if (attempt < maxColdStartRetries) {
+          final delay = _retryBaseDelay * (attempt + 1);
+          _logError(
+            method,
+            uri,
+            'HTTP client failure (retrying in ${delay.inMilliseconds}ms): $e',
+          );
+          await Future<void>.delayed(delay);
+          continue;
+        }
+        _logError(method, uri, 'HTTP client failure: $e');
+        throw CaloriNetworkException(
+          'Network error: ${e.message}',
+          cause: e,
+          uri: uri,
+        );
+      } catch (e) {
+        if (e is CaloriApiException) {
+          rethrow;
+        }
+        _logError(method, uri, 'Unexpected network failure: $e');
+        throw CaloriNetworkException(
+          'Unexpected transport error: $e',
+          cause: e,
+          uri: uri,
+        );
       }
-
-      stopwatch.stop();
-      _logResponse(method, uri, response.statusCode, stopwatch.elapsedMilliseconds);
-
-      return _handleResponse(response, uri, method);
-    } on TimeoutException catch (e) {
-      _logError(method, uri, 'Request timed out: $e');
-      throw CaloriTimeoutException(
-        'Request timed out after ${timeout ?? config.receiveTimeout}',
-        cause: e,
-        uri: uri,
-        duration: timeout ?? config.receiveTimeout,
-      );
-    } on SocketException catch (e) {
-      _logError(method, uri, 'Network socket failure: $e');
-      throw CaloriNetworkException(
-        'Cannot connect to backend server: ${e.message}',
-        cause: e,
-        uri: uri,
-      );
-    } on http.ClientException catch (e) {
-      _logError(method, uri, 'HTTP client failure: $e');
-      throw CaloriNetworkException(
-        'Network error: ${e.message}',
-        cause: e,
-        uri: uri,
-      );
-    } catch (e) {
-      if (e is CaloriApiException) {
-        rethrow;
-      }
-      _logError(method, uri, 'Unexpected network failure: $e');
-      throw CaloriNetworkException(
-        'Unexpected transport error: $e',
-        cause: e,
-        uri: uri,
-      );
     }
+
+    throw CaloriNetworkException(
+      'Backend request failed after $maxColdStartRetries retries.',
+      uri: uri,
+    );
   }
 
   dynamic _handleResponse(http.Response response, Uri uri, String method) {

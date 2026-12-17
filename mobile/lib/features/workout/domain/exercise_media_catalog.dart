@@ -41,6 +41,7 @@ abstract final class ExerciseMediaCatalog {
     'ex_overhead_press': 'Standing_Military_Press',
     'ex_overhead_barbell_press': 'Standing_Military_Press',
     'ex_db_lateral_raise': 'Side_Lateral_Raise',
+    'ex_cable_front_raise': 'Front_Cable_Raise',
     'ex_db_shoulder_press': 'Dumbbell_Shoulder_Press',
     'ex_rear_delt_fly': 'Seated_Bent-Over_Rear_Delt_Raise',
     'ex_arnold_press': 'Arnold_Dumbbell_Press',
@@ -133,6 +134,9 @@ abstract final class ExerciseMediaCatalog {
     }
     if (text.contains('deadlift')) {
       return const ExercisePhotoDemo(folderSlug: 'Barbell_Deadlift');
+    }
+    if (text.contains('front raise') || text.contains('ön omuz')) {
+      return const ExercisePhotoDemo(folderSlug: 'Front_Cable_Raise');
     }
     if (text.contains('lateral raise') || text.contains('yan omuz')) {
       return const ExercisePhotoDemo(folderSlug: 'Side_Lateral_Raise');

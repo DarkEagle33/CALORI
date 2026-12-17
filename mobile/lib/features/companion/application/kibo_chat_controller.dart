@@ -408,11 +408,48 @@ class KiboChatController extends StateNotifier<KiboChatState> {
         availableExercises: availableExercises,
       );
 
-      final response = await engine.generateReply(
-        userMessage: promptText,
-        context: contextSnapshot,
-        history: history,
-      );
+      KiboEngineResponse response;
+      if (proposedActions.isNotEmpty &&
+          engine is RemoteKiboConversationEngine) {
+        // Respond immediately with confirmable action cards so meal/workout/water/target
+        // commands never time out waiting on a cold-starting or busy remote LLM.
+        final isTrLocale = appLocaleCode.toLowerCase().startsWith('tr');
+        response = KiboEngineResponse(
+          content: isTrLocale
+              ? 'Harika! Aşağıdaki güncellemeleri senin için hazırladım. Onaylamak için karta dokunman yeterli.'
+              : 'Got it! I prepared the updates below for you — tap to confirm and apply.',
+          intent: KiboIntent.generalFitness,
+          languageCode: appLocaleCode,
+          recommendedAnimationState: KiboAnimationState.encouraging,
+          recommendedExpression: KiboFacialExpression.cheerful,
+          isMockResponse: false,
+        );
+      } else {
+        try {
+          response = await engine.generateReply(
+            userMessage: promptText,
+            context: contextSnapshot,
+            history: history,
+          );
+        } catch (remoteErr) {
+          if (engine is RemoteKiboConversationEngine) {
+            // Graceful local fallback using real confirmed user data when the remote
+            // backend times out, is waking up, or Gemini is temporarily unavailable.
+            debugPrint(
+              'Kibo remote engine failed ($remoteErr); falling back to local grounded engine.',
+            );
+            response = await const KiboLocalConversationEngine(
+              simulatedLatency: Duration.zero,
+            ).generateReply(
+              userMessage: promptText,
+              context: contextSnapshot,
+              history: history,
+            );
+          } else {
+            rethrow;
+          }
+        }
+      }
 
       if (!mounted) return;
 

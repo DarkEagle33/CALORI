@@ -497,6 +497,33 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
                                     size: 18,
                                   ),
                                 ),
+                                if (exIndex < session.exercises.length - 1)
+                                  IconButton(
+                                    key: ValueKey(
+                                      'superset_exercise_${workoutExercise.id}',
+                                    ),
+                                    tooltip: workoutExercise.isSuperset
+                                        ? (languageCode == 'tr'
+                                            ? 'Süper Seti Ayır'
+                                            : 'Unlink Superset')
+                                        : (languageCode == 'tr'
+                                            ? 'Alttakiyle Süper Set Yap'
+                                            : 'Pair as Superset'),
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => controller
+                                        .toggleSupersetWithNext(
+                                          workoutExercise.id,
+                                        ),
+                                    icon: Icon(
+                                      workoutExercise.isSuperset
+                                          ? Icons.link_off_rounded
+                                          : Icons.bolt_rounded,
+                                      size: 18,
+                                      color: workoutExercise.isSuperset
+                                          ? colorScheme.primary
+                                          : colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
                                 IconButton(
                                   key: ValueKey(
                                     'remove_exercise_${workoutExercise.id}',
@@ -515,6 +542,31 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
                                 ),
                               ],
                             ),
+                            if (workoutExercise.isSuperset)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.primary
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    languageCode == 'tr'
+                                        ? '⚡ SÜPER SET — 1 set işaretlenince eşleşen hareket de tamamlanır'
+                                        : '⚡ SUPERSET — Completing 1 set marks paired exercise together',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             const SizedBox(height: 6),
                             // Progressive Overload Coaching Banner
                             Container(

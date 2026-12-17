@@ -45,28 +45,164 @@ class _CustomProgramBuilderSheetState
     super.dispose();
   }
 
+  Future<WorkoutProgramExercise?> _showExerciseConfigDialog({
+    required Exercise exercise,
+    required bool isTr,
+    WorkoutProgramExercise? existing,
+  }) async {
+    final setsController = TextEditingController(
+      text: (existing?.targetSets ?? 3).toString(),
+    );
+    final repsController = TextEditingController(
+      text: (existing?.targetRepsMin ?? 10).toString(),
+    );
+    final weightController = TextEditingController(
+      text: existing?.targetWeightKg != null
+          ? existing!.targetWeightKg!.toStringAsFixed(
+              existing.targetWeightKg! % 1 == 0 ? 0 : 1,
+            )
+          : (exercise.equipment == ExerciseEquipment.bodyweight ? '0' : '20'),
+    );
+
+    final result = await showDialog<WorkoutProgramExercise>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          exercise.localizedName(isTr ? 'tr' : 'en'),
+          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('slot_config_sets_input'),
+                    controller: setsController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: isTr ? 'Set' : 'Sets',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('slot_config_reps_input'),
+                    controller: repsController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: isTr ? 'Tekrar' : 'Reps',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('slot_config_weight_input'),
+              controller: weightController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: isTr ? 'Başlangıç Ağırlığı (kg)' : 'Starting Weight (kg)',
+                suffixText: 'kg',
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(isTr ? 'İptal' : 'Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('slot_config_confirm_button'),
+            onPressed: () {
+              final sets =
+                  (int.tryParse(setsController.text.trim()) ?? 3).clamp(1, 12);
+              final reps =
+                  (int.tryParse(repsController.text.trim()) ?? 10).clamp(1, 100);
+              final weight = double.tryParse(
+                weightController.text.trim().replaceAll(',', '.'),
+              );
+              Navigator.of(ctx).pop(
+                WorkoutProgramExercise(
+                  exerciseId: exercise.id,
+                  targetSets: sets,
+                  targetRepsMin: reps,
+                  targetRepsMax: reps,
+                  restSeconds: existing?.restSeconds ?? 90,
+                  targetWeightKg: (weight != null && weight >= 0) ? weight : null,
+                  supersetGroupId: existing?.supersetGroupId,
+                ),
+              );
+            },
+            child: Text(isTr ? 'Ekle' : 'Save'),
+          ),
+        ],
+      ),
+    );
+
+    setsController.dispose();
+    repsController.dispose();
+    weightController.dispose();
+    return result;
+  }
+
+  void _toggleSupersetWithNext(int index) {
+    final list = _days[_selectedDayIdx].exercises;
+    if (index < 0 || index + 1 >= list.length) return;
+    final current = list[index];
+    final next = list[index + 1];
+
+    setState(() {
+      if (current.supersetGroupId != null &&
+          current.supersetGroupId == next.supersetGroupId) {
+        list[index] = current.copyWith(clearSupersetGroup: true);
+        list[index + 1] = next.copyWith(clearSupersetGroup: true);
+      } else {
+        final groupId = 'ss_${DateTime.now().millisecondsSinceEpoch}_$index';
+        final syncedSets = current.targetSets;
+        list[index] = current.copyWith(supersetGroupId: groupId);
+        list[index + 1] = next.copyWith(
+          supersetGroupId: groupId,
+          targetSets: syncedSets,
+        );
+      }
+    });
+  }
+
   Future<void> _pickExerciseForCurrentDay() async {
+    final isTr = Localizations.localeOf(context).languageCode == 'tr';
+    Exercise? picked;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => ExerciseCatalogSheet(
         onExerciseSelected: (Exercise ex) {
-          setState(() {
-            _days[_selectedDayIdx].exercises.add(
-              WorkoutProgramExercise(
-                exerciseId: ex.id,
-                targetSets: 3,
-                targetRepsMin: 8,
-                targetRepsMax: 12,
-                restSeconds: 90,
-              ),
-            );
-            _errorText = null;
-          });
+          picked = ex;
         },
       ),
     );
+    if (picked == null || !mounted) return;
+    final configured = await _showExerciseConfigDialog(
+      exercise: picked!,
+      isTr: isTr,
+    );
+    if (configured != null && mounted) {
+      setState(() {
+        _days[_selectedDayIdx].exercises.add(configured);
+        _errorText = null;
+      });
+    }
   }
 
   Future<void> _saveProgram(bool isTr) async {
@@ -263,6 +399,13 @@ class _CustomProgramBuilderSheetState
                               ExerciseGuideCatalog.findById(slot.exerciseId);
                           final exName =
                               ex?.localizedName(lang) ?? slot.exerciseId;
+                          final isLinkedWithNext = i + 1 <
+                                  currentDay.exercises.length &&
+                              slot.supersetGroupId != null &&
+                              slot.supersetGroupId ==
+                                  currentDay.exercises[i + 1].supersetGroupId;
+                          final isInSuperset = slot.supersetGroupId != null;
+
                           return Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.symmetric(
@@ -270,57 +413,102 @@ class _CustomProgramBuilderSheetState
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: tokens?.mutedSurface ??
-                                  colorScheme.surfaceContainerHighest,
+                              color: isInSuperset
+                                  ? colorScheme.primaryContainer
+                                      .withValues(alpha: 0.32)
+                                  : (tokens?.mutedSurface ??
+                                      colorScheme.surfaceContainerHighest),
                               borderRadius: BorderRadius.circular(12),
+                              border: isInSuperset
+                                  ? Border.all(
+                                      color: colorScheme.primary
+                                          .withValues(alpha: 0.55),
+                                    )
+                                  : null,
                             ),
                             child: Row(
                               children: [
                                 Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        exName,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                          fontWeight: FontWeight.w700,
+                                  child: InkWell(
+                                    onTap: ex != null
+                                        ? () async {
+                                            final updated =
+                                                await _showExerciseConfigDialog(
+                                              exercise: ex,
+                                              isTr: isTr,
+                                              existing: slot,
+                                            );
+                                            if (updated != null && mounted) {
+                                              setState(() {
+                                                currentDay.exercises[i] =
+                                                    updated;
+                                              });
+                                            }
+                                          }
+                                        : null,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        if (isInSuperset)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 2,
+                                            ),
+                                            child: Text(
+                                              isTr
+                                                  ? '⚡ SÜPER SET'
+                                                  : '⚡ SUPERSET',
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w800,
+                                                color: colorScheme.primary,
+                                              ),
+                                            ),
+                                          ),
+                                        Text(
+                                          exName,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
-                                      ),
-                                      Text(
-                                        '${slot.repRangeLabel} • ${slot.restSeconds}s',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: colorScheme.primary,
-                                          fontWeight: FontWeight.w700,
+                                        Text(
+                                          '${slot.repRangeLabel} • ${slot.restSeconds}s',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: colorScheme.primary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: isTr ? 'Set Artır' : 'Add Set',
-                                  onPressed: () {
-                                    setState(() {
-                                      final nextSets =
-                                          (slot.targetSets % 5) + 1;
-                                      currentDay.exercises[i] =
-                                          WorkoutProgramExercise(
-                                        exerciseId: slot.exerciseId,
-                                        targetSets: nextSets,
-                                        targetRepsMin: slot.targetRepsMin,
-                                        targetRepsMax: slot.targetRepsMax,
-                                        restSeconds: slot.restSeconds,
-                                      );
-                                    });
-                                  },
-                                  icon: const Icon(
-                                    Icons.repeat_rounded,
-                                    size: 18,
+                                if (i + 1 < currentDay.exercises.length)
+                                  IconButton(
+                                    key: ValueKey('toggle_superset_btn_$i'),
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: isLinkedWithNext
+                                        ? (isTr
+                                            ? 'Süper Seti Ayır'
+                                            : 'Unlink Superset')
+                                        : (isTr
+                                            ? 'Alttakiyle Süper Set Yap'
+                                            : 'Pair as Superset'),
+                                    onPressed: () =>
+                                        _toggleSupersetWithNext(i),
+                                    icon: Icon(
+                                      isLinkedWithNext
+                                          ? Icons.link_off_rounded
+                                          : Icons.bolt_rounded,
+                                      size: 19,
+                                      color: isLinkedWithNext
+                                          ? colorScheme.primary
+                                          : colorScheme.onSurfaceVariant,
+                                    ),
                                   ),
-                                ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
                                   onPressed: () {

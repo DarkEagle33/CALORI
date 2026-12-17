@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/network_providers.dart';
+import '../../../core/notifications/local_notification_service.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../companion/application/companion_controller.dart';
 import '../../companion/domain/companion_models.dart';
@@ -83,14 +84,34 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
   WorkoutController({
     required WorkoutRepository repository,
     required KiboCompanionController companionController,
+    LocalNotificationServicePort? notificationService,
     String referenceDateKey = defaultReferenceDateKey,
   }) : _workoutRepository = repository,
        _kiboCompanion = companionController,
-       super(_buildInitialState(repository, referenceDateKey));
+       _notificationService = notificationService,
+       super(_buildInitialState(repository, referenceDateKey)) {
+    _notificationService?.setWorkoutActionHandler(_handleLockScreenAction);
+  }
 
   final WorkoutRepository _workoutRepository;
   final KiboCompanionController _kiboCompanion;
+  final LocalNotificationServicePort? _notificationService;
   int _idCounter = 200;
+
+  void _handleLockScreenAction(String actionId) {
+    if (!mounted) return;
+    if (actionId == DeviceLocalNotificationService.actionCompleteSet) {
+      completeNextActiveSet();
+    } else if (actionId == DeviceLocalNotificationService.actionNextExercise) {
+      skipToNextActiveExercise();
+    }
+  }
+
+  @override
+  void dispose() {
+    _notificationService?.setWorkoutActionHandler(null);
+    super.dispose();
+  }
 
   static const String defaultReferenceDateKey = '2026-04-06';
 
@@ -249,7 +270,8 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
         completedSessions: state.completedSessions,
         targetRepsMax: slot.targetRepsMax,
       );
-      final defaultWeight = advice.suggestedWeightKg ??
+      final defaultWeight = slot.targetWeightKg ??
+          advice.suggestedWeightKg ??
           (ex.equipment == ExerciseEquipment.bodyweight ? 0.0 : 20.0);
       final defaultReps = advice.suggestedReps ?? slot.targetRepsMin;
 
@@ -270,6 +292,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
           id: _nextId('we'),
           exercise: ex,
           sets: sets,
+          supersetGroupId: slot.supersetGroupId,
         ),
       );
     }
@@ -294,6 +317,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
 
     _saveActiveSession(newSession);
     state = state.copyWith(activeSession: newSession);
+    _syncLockScreenPanel();
     _kiboCompanion.triggerContextualReaction(
       KiboContextualReaction.workoutStarted,
     );
@@ -524,12 +548,14 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
 
     WorkoutSet? toggledSet;
     Exercise? parentExercise;
+    String? supersetGroupId;
 
-    final updatedExercises = session.exercises.map((workoutExercise) {
+    final firstPass = session.exercises.map((workoutExercise) {
       if (workoutExercise.id != workoutExerciseId) {
         return workoutExercise;
       }
       parentExercise = workoutExercise.exercise;
+      supersetGroupId = workoutExercise.supersetGroupId;
       final updatedSets = workoutExercise.sets.map((s) {
         if (s.id != setId) return s;
         if (!s.isCompleted && !s.isValid) {
@@ -542,9 +568,29 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
       return workoutExercise.copyWith(sets: updatedSets);
     }).toList(growable: false);
 
+    // If this exercise is part of a Superset, sync the matching setNumber
+    // across its paired superset partner so both count as 1 combined set.
+    final updatedExercises = (toggledSet != null &&
+            supersetGroupId != null &&
+            supersetGroupId!.isNotEmpty)
+        ? firstPass.map((we) {
+            if (we.id == workoutExerciseId ||
+                we.supersetGroupId != supersetGroupId) {
+              return we;
+            }
+            final syncedSets = we.sets.map((s) {
+              if (s.setNumber != toggledSet!.setNumber) return s;
+              if (toggledSet!.isCompleted && !s.isValid) return s;
+              return s.copyWith(isCompleted: toggledSet!.isCompleted);
+            }).toList(growable: false);
+            return we.copyWith(sets: syncedSets);
+          }).toList(growable: false)
+        : firstPass;
+
     final updatedSession = session.copyWith(exercises: updatedExercises);
     _saveActiveSession(updatedSession);
     state = state.copyWith(activeSession: updatedSession);
+    _syncLockScreenPanel();
 
     if (toggledSet != null &&
         toggledSet!.isCompleted &&
@@ -657,6 +703,8 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
         }
       }
 
+      _saveActiveSession(null);
+      _notificationService?.cancelActiveWorkoutLockPanel();
       state = state.copyWith(
         completedSessions: nextSessions,
         weeklySummary: nextSummary,
@@ -675,9 +723,165 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     }
   }
 
+  /// Pairs or unlinks an exercise with the immediately following exercise as a
+  /// Superset (⚡ Süper Set) so completing 1 set marks both exercises together.
+  void toggleSupersetWithNext(String workoutExerciseId) {
+    final session = state.activeSession;
+    if (session == null) return;
+    final idx =
+        session.exercises.indexWhere((e) => e.id == workoutExerciseId);
+    if (idx < 0 || idx + 1 >= session.exercises.length) return;
+
+    final updated = List<WorkoutExercise>.from(session.exercises);
+    final current = updated[idx];
+    final next = updated[idx + 1];
+
+    if (current.supersetGroupId != null &&
+        current.supersetGroupId == next.supersetGroupId) {
+      updated[idx] = current.copyWith(clearSupersetGroup: true);
+      updated[idx + 1] = next.copyWith(clearSupersetGroup: true);
+    } else {
+      final groupId = _nextId('ss');
+      updated[idx] = current.copyWith(supersetGroupId: groupId);
+      updated[idx + 1] = next.copyWith(supersetGroupId: groupId);
+    }
+
+    final updatedSession = session.copyWith(exercises: updated);
+    _saveActiveSession(updatedSession);
+    state = state.copyWith(activeSession: updatedSession);
+    _syncLockScreenPanel();
+  }
+
+  /// Marks the next incomplete set in the active workout as completed
+  /// (including any paired superset partner), automatically advancing to the
+  /// next exercise when all sets of the current one are done, and updates
+  /// the Lock Screen interactive panel.
+  bool completeNextActiveSet() {
+    final session = state.activeSession;
+    if (session == null || session.exercises.isEmpty) return false;
+
+    for (final we in session.exercises) {
+      for (final s in we.sets) {
+        if (!s.isCompleted && s.isValid) {
+          toggleSetCompletion(workoutExerciseId: we.id, setId: s.id);
+          return true;
+        }
+      }
+    }
+    _syncLockScreenPanel();
+    return false;
+  }
+
+  /// Skips remaining incomplete sets on the current active exercise (or
+  /// superset pair) by marking them completed so the Lock Screen panel advances
+  /// directly to the next exercise.
+  bool skipToNextActiveExercise() {
+    final session = state.activeSession;
+    if (session == null || session.exercises.isEmpty) return false;
+
+    WorkoutExercise? current;
+    for (final we in session.exercises) {
+      if (we.sets.any((s) => !s.isCompleted)) {
+        current = we;
+        break;
+      }
+    }
+    if (current == null) return false;
+
+    final groupId = current.supersetGroupId;
+    final updatedExercises = session.exercises.map((we) {
+      final matches = we.id == current!.id ||
+          (groupId != null && we.supersetGroupId == groupId);
+      if (!matches) return we;
+      return we.copyWith(
+        sets: we.sets
+            .map((s) => s.isValid ? s.copyWith(isCompleted: true) : s)
+            .toList(growable: false),
+      );
+    }).toList(growable: false);
+
+    final updatedSession = session.copyWith(exercises: updatedExercises);
+    _saveActiveSession(updatedSession);
+    state = state.copyWith(activeSession: updatedSession);
+    _syncLockScreenPanel();
+    return true;
+  }
+
+  /// Syncs the current active workout exercise / superset & set progress to
+  /// the iOS / Android interactive Lock Screen notification panel.
+  void _syncLockScreenPanel({String languageCode = 'tr'}) {
+    final svc = _notificationService;
+    if (svc == null) return;
+    final session = state.activeSession;
+    if (session == null || session.exercises.isEmpty) {
+      svc.cancelActiveWorkoutLockPanel();
+      return;
+    }
+
+    WorkoutExercise? activeEx;
+    WorkoutSet? nextSet;
+    for (final we in session.exercises) {
+      for (final s in we.sets) {
+        if (!s.isCompleted) {
+          activeEx = we;
+          nextSet = s;
+          break;
+        }
+      }
+      if (activeEx != null) break;
+    }
+
+    final isTr = languageCode.toLowerCase().startsWith('tr');
+    if (activeEx == null || nextSet == null) {
+      svc.showActiveWorkoutLockPanel(
+        title: isTr
+            ? 'CALORI • Antrenman Tamamlandı 🎉'
+            : 'CALORI • Workout Complete 🎉',
+        body: isTr
+            ? 'Tüm setler bitti! Kaydetmek için uygulamayı aç.'
+            : 'All sets done! Open CALORI to save your session.',
+        languageCode: languageCode,
+        isSuperset: false,
+        currentSet: 1,
+        totalSets: 1,
+      );
+      return;
+    }
+
+    final groupId = activeEx.supersetGroupId;
+    final paired = groupId != null
+        ? session.exercises
+            .where((e) => e.supersetGroupId == groupId)
+            .toList(growable: false)
+        : <WorkoutExercise>[activeEx];
+    final isSuperset = paired.length >= 2;
+    final exTitle = isSuperset
+        ? '⚡ ${paired.map((e) => e.exercise.localizedName(languageCode)).join(' + ')}'
+        : activeEx.exercise.localizedName(languageCode);
+
+    final totalSets = activeEx.sets.length;
+    final currentSetNum = nextSet.setNumber;
+    final weightStr = nextSet.weightKg > 0
+        ? '${nextSet.weightKg.toStringAsFixed(nextSet.weightKg % 1 == 0 ? 0 : 1)} kg × '
+        : '';
+    final body = isTr
+        ? 'Set $currentSetNum/$totalSets • $weightStr${nextSet.reps} tekrar'
+        : 'Set $currentSetNum/$totalSets • $weightStr${nextSet.reps} reps';
+
+    svc.showActiveWorkoutLockPanel(
+      title: exTitle,
+      body: body,
+      languageCode: languageCode,
+      isSuperset: isSuperset,
+      currentSet: currentSetNum,
+      totalSets: totalSets,
+    );
+  }
+
   /// Discards the active workout session without saving it to history.
   void discardActiveWorkout() {
     _saveActiveSession(null);
+    _notificationService?.cancelActiveWorkoutLockPanel();
     state = state.copyWith(clearActiveSession: true);
     _kiboCompanion.triggerContextualReaction(
       KiboContextualReaction.workoutDiscarded,
@@ -775,9 +979,11 @@ final workoutControllerProvider =
     );
   }
   final repository = ref.watch(workoutRepositoryProvider);
+  final notificationService = ref.watch(localNotificationServiceProvider);
   final controller = WorkoutController(
     repository: repository,
     companionController: companionController,
+    notificationService: notificationService,
   );
   if (target == RepositoryTargetType.remoteApi) {
     Future.microtask(() => controller.refreshWorkoutData());

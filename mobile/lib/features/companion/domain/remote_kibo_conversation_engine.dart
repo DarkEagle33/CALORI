@@ -73,6 +73,8 @@ class RemoteKiboConversationEngine implements KiboConversationEnginePort {
     return restored;
   }
 
+  static const Duration _remoteTimeout = Duration(seconds: 45);
+
   Future<String> _ensureConversationId() async {
     if (_activeConversationId != null && _activeConversationId!.isNotEmpty) {
       return _activeConversationId!;
@@ -81,6 +83,7 @@ class RemoteKiboConversationEngine implements KiboConversationEnginePort {
     final created = await _apiClient.post(
       '/kibo/conversations',
       body: const {'context_type': 'kibo_companion'},
+      timeout: _remoteTimeout,
     );
     if (created is! Map<String, dynamic> || created['id'] == null) {
       throw const CaloriNetworkException(
@@ -97,13 +100,29 @@ class RemoteKiboConversationEngine implements KiboConversationEnginePort {
     required KiboUserContextSnapshot context,
     required List<KiboChatMessage> history,
   }) async {
-    final convId = await _ensureConversationId();
+    var convId = await _ensureConversationId();
 
-    final resp = await _apiClient.post(
-      '/kibo/conversations/$convId/messages',
-      body: {'content': userMessage},
-      timeout: const Duration(seconds: 30),
-    );
+    dynamic resp;
+    try {
+      resp = await _apiClient.post(
+        '/kibo/conversations/$convId/messages',
+        body: {'content': userMessage},
+        timeout: _remoteTimeout,
+      );
+    } on CaloriHttpException catch (err) {
+      // If the cached conversation was deleted or expired (404), recreate once.
+      if (err.statusCode == 404) {
+        _activeConversationId = null;
+        convId = await _ensureConversationId();
+        resp = await _apiClient.post(
+          '/kibo/conversations/$convId/messages',
+          body: {'content': userMessage},
+          timeout: _remoteTimeout,
+        );
+      } else {
+        rethrow;
+      }
+    }
 
     if (resp is! Map<String, dynamic>) {
       throw const CaloriNetworkException(

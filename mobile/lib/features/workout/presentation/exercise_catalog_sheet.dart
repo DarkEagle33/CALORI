@@ -241,24 +241,54 @@ class _ExerciseCatalogSheetState extends ConsumerState<ExerciseCatalogSheet> {
                 builder: (context) {
                   final isDevMode =
                       ref.watch(caloriDevelopmentModeProvider) && !kReleaseMode;
+                  String canonicalKey(Exercise ex) {
+                    String norm(String s) => s
+                        .toLowerCase()
+                        .replaceAll(RegExp(r'\([^)]*\)'), '')
+                        .replaceAll('İ', 'i')
+                        .replaceAll('ı', 'i')
+                        .replaceAll('ğ', 'g')
+                        .replaceAll('ü', 'u')
+                        .replaceAll('ş', 's')
+                        .replaceAll('ö', 'o')
+                        .replaceAll('ç', 'c')
+                        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+                        .trim();
+                    final en = norm(ex.nameEn);
+                    if (en.isNotEmpty) return en;
+                    return norm(ex.nameTr);
+                  }
+
+                  List<Exercise> deduplicateByCanonicalName(
+                    Iterable<Exercise> source,
+                  ) {
+                    final seen = <String, Exercise>{};
+                    for (final ex in source) {
+                      seen.putIfAbsent(canonicalKey(ex), () => ex);
+                    }
+                    return seen.values.toList();
+                  }
+
                   final List<Exercise> displayExercises;
                   if (isDevMode) {
-                    displayExercises = [...state.filteredExercises]
-                      ..sort(
+                    displayExercises = deduplicateByCanonicalName(
+                      state.filteredExercises,
+                    )..sort(
                         (a, b) => compareTurkishExerciseNames(
                           a.localizedName(languageCode),
                           b.localizedName(languageCode),
                         ),
                       );
                   } else {
-                    // Combine rich 45+ Turkish exercise guide with any backend items
-                    final byId = <String, Exercise>{
-                      for (final ex in ExerciseGuideCatalog.richExerciseCatalog)
-                        ex.id: ex,
-                      for (final ex in state.filteredExercises) ex.id: ex,
-                    };
+                    // Combine rich Turkish exercise guide with backend items,
+                    // deduplicating strictly by canonical normalized name so no
+                    // exercise repeats across UUID vs slug catalogs.
+                    final merged = deduplicateByCanonicalName([
+                      ...ExerciseGuideCatalog.richExerciseCatalog,
+                      ...state.filteredExercises,
+                    ]);
                     final q = state.catalogSearchQuery.trim().toLowerCase();
-                    displayExercises = byId.values.where((ex) {
+                    displayExercises = merged.where((ex) {
                       if (state.selectedMuscleFilter != null &&
                           !ex.muscleGroups
                               .contains(state.selectedMuscleFilter)) {

@@ -25,6 +25,19 @@ abstract interface class LocalNotificationServicePort {
     required String languageCode,
   });
 
+  void setWorkoutActionHandler(void Function(String actionId)? handler);
+
+  Future<void> showActiveWorkoutLockPanel({
+    required String title,
+    required String body,
+    required String languageCode,
+    required bool isSuperset,
+    required int currentSet,
+    required int totalSets,
+  });
+
+  Future<void> cancelActiveWorkoutLockPanel();
+
   Future<void> cancelAll();
 }
 
@@ -39,12 +52,23 @@ class DeviceLocalNotificationService implements LocalNotificationServicePort {
 
   final FlutterLocalNotificationsPlugin _plugin;
   bool _initialized = false;
+  void Function(String actionId)? _workoutActionHandler;
 
   static const int _mealReminderId = 1001;
   static const int _waterReminderId = 1002;
   static const int _workoutReminderId = 1003;
   static const int _progressReminderId = 1004;
   static const int _kiboReminderId = 1005;
+  static const int _activeWorkoutLockPanelId = 2200;
+
+  static const String workoutCategoryId = 'calori_active_workout';
+  static const String actionCompleteSet = 'complete_set';
+  static const String actionNextExercise = 'next_exercise';
+
+  @override
+  void setWorkoutActionHandler(void Function(String actionId)? handler) {
+    _workoutActionHandler = handler;
+  }
 
   bool get _isSupportedPlatform {
     if (kIsWeb) return false;
@@ -61,17 +85,40 @@ class DeviceLocalNotificationService implements LocalNotificationServicePort {
       const androidSettings = AndroidInitializationSettings(
         '@mipmap/ic_launcher',
       );
-      const darwinSettings = DarwinInitializationSettings(
+      final darwinSettings = DarwinInitializationSettings(
         requestAlertPermission: true,
         requestBadgePermission: true,
         requestSoundPermission: true,
+        notificationCategories: <DarwinNotificationCategory>[
+          DarwinNotificationCategory(
+            workoutCategoryId,
+            actions: <DarwinNotificationAction>[
+              DarwinNotificationAction.plain(
+                actionCompleteSet,
+                '✓ Seti Bitir',
+              ),
+              DarwinNotificationAction.plain(
+                actionNextExercise,
+                '⏭ Sonraki Hareket',
+              ),
+            ],
+          ),
+        ],
       );
-      const initSettings = InitializationSettings(
+      final initSettings = InitializationSettings(
         android: androidSettings,
         iOS: darwinSettings,
       );
 
-      await _plugin.initialize(initSettings);
+      await _plugin.initialize(
+        initSettings,
+        onDidReceiveNotificationResponse: (NotificationResponse response) {
+          final actionId = response.actionId;
+          if (actionId != null && actionId.isNotEmpty) {
+            _workoutActionHandler?.call(actionId);
+          }
+        },
+      );
 
       if (Platform.isIOS) {
         await _plugin
@@ -283,6 +330,78 @@ class DeviceLocalNotificationService implements LocalNotificationServicePort {
     } catch (e) {
       debugPrint('[LocalNotificationService] Hydration schedule error: $e');
     }
+  }
+
+  @override
+  Future<void> showActiveWorkoutLockPanel({
+    required String title,
+    required String body,
+    required String languageCode,
+    required bool isSuperset,
+    required int currentSet,
+    required int totalSets,
+  }) async {
+    final ready = await _ensureInitialized();
+    if (!ready) return;
+
+    final isTr = languageCode.toLowerCase().startsWith('tr');
+    final completeLabel = isSuperset
+        ? (isTr
+            ? '✓ Süper Seti Bitir ($currentSet/$totalSets)'
+            : '✓ Finish Superset ($currentSet/$totalSets)')
+        : (isTr
+            ? '✓ Seti Bitir ($currentSet/$totalSets)'
+            : '✓ Finish Set ($currentSet/$totalSets)');
+    final nextLabel = isTr ? '⏭ Sonraki Hareket' : '⏭ Next Exercise';
+
+    try {
+      await _plugin.show(
+        _activeWorkoutLockPanelId,
+        title,
+        body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            'calori_active_workout_channel',
+            isTr ? 'Aktif Antrenman Paneli' : 'Active Workout Panel',
+            importance: Importance.low,
+            priority: Priority.high,
+            ongoing: true,
+            autoCancel: false,
+            onlyAlertOnce: true,
+            visibility: NotificationVisibility.public,
+            actions: <AndroidNotificationAction>[
+              AndroidNotificationAction(
+                actionCompleteSet,
+                completeLabel,
+                cancelNotification: false,
+              ),
+              AndroidNotificationAction(
+                actionNextExercise,
+                nextLabel,
+                cancelNotification: false,
+              ),
+            ],
+          ),
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBanner: true,
+            presentSound: false,
+            categoryIdentifier: workoutCategoryId,
+            interruptionLevel: InterruptionLevel.timeSensitive,
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('[LocalNotificationService] Active workout panel error: $e');
+    }
+  }
+
+  @override
+  Future<void> cancelActiveWorkoutLockPanel() async {
+    if (!_isSupportedPlatform || !_initialized) return;
+    try {
+      await _plugin.cancel(_activeWorkoutLockPanelId);
+    } catch (_) {}
   }
 
   @override
