@@ -8,6 +8,7 @@ import '../../core/theme/calori_theme_palette.dart';
 import '../../core/widgets/premium_section_card.dart';
 import '../activity/activity_screen.dart';
 import '../activity/application/activity_controller.dart';
+import '../activity/application/health_sync_controller.dart';
 import '../analytics/application/analytics_controller.dart';
 import '../auth/application/auth_controller.dart';
 import '../companion/domain/companion_models.dart';
@@ -154,9 +155,19 @@ class HomeScreen extends ConsumerWidget {
 
       final hydrationSettings = ref.watch(hydrationSettingsProvider);
       final activityState = ref.watch(activityControllerProvider);
-      final activityMinutes = activityState.totalDurationMinutes;
-      final hasActiveMovement =
-          activityMinutes > 0 || workoutState.todaySummary.totalSessions > 0;
+      final healthSyncState = ref.watch(healthSyncProvider);
+      final todayHealthSnapshot =
+          healthSyncState.snapshotForDate(realTodayKey);
+      final syncedSteps = todayHealthSnapshot?.steps ?? 0;
+      final syncedKcal = todayHealthSnapshot?.caloriesKcal ?? 0.0;
+      final syncedMinutes = todayHealthSnapshot?.estimatedWalkingMinutes ?? 0;
+
+      final activityMinutes = activityState.totalDurationMinutes > 0
+          ? activityState.totalDurationMinutes
+          : syncedMinutes;
+      final hasActiveMovement = activityMinutes > 0 ||
+          syncedSteps > 0 ||
+          workoutState.todaySummary.totalSessions > 0;
       final waterTargetMl = hydrationSettings.resolveEffectiveTargetMl(
         weightKg: latestWeightKg,
         hasActiveWorkoutOrActivity: hasActiveMovement,
@@ -171,11 +182,26 @@ class HomeScreen extends ConsumerWidget {
           hydrationSettings.currentStreakDays(nutritionState.selectedDateKey);
 
       const activityTargetMinutes = 60;
-      final activityValue = activityMinutes > 0
-          ? (isTr ? '$activityMinutes dk' : '$activityMinutes min')
-          : (isTr ? '0 dk' : '0 min');
-      final activityProgress =
+      const dailyStepGoal = 10000;
+      final hasSyncedHealthData = syncedSteps > 0 || syncedKcal > 0;
+      final activityValue = hasSyncedHealthData
+          ? (isTr ? '$syncedSteps adım' : '$syncedSteps steps')
+          : (activityMinutes > 0
+              ? (isTr ? '$activityMinutes dk' : '$activityMinutes min')
+              : (isTr ? '0 dk' : '0 min'));
+      final activitySubtitle = hasSyncedHealthData
+          ? (isTr
+              ? '${syncedKcal.round()} kcal • $activityMinutes dk'
+              : '${syncedKcal.round()} kcal • $activityMinutes min')
+          : (isTr
+              ? '/ $activityTargetMinutes dk'
+              : '/ $activityTargetMinutes min');
+      final minuteProgress =
           (activityMinutes / activityTargetMinutes).clamp(0.0, 1.0);
+      final stepProgress = (syncedSteps / dailyStepGoal).clamp(0.0, 1.0);
+      final activityProgress = hasSyncedHealthData
+          ? (stepProgress > minuteProgress ? stepProgress : minuteProgress)
+          : minuteProgress;
 
       final todayWorkout = workoutState.todaySummary;
       final workoutSubtitle = todayWorkout.totalSessions > 0
@@ -407,9 +433,7 @@ class HomeScreen extends ConsumerWidget {
                   icon: Icons.directions_walk_rounded,
                   label: l10n.homeActivityCardTitle,
                   centerValue: activityValue,
-                  targetSubtitle: isTr
-                      ? '/ $activityTargetMinutes dk'
-                      : '/ $activityTargetMinutes min',
+                  targetSubtitle: activitySubtitle,
                   accentColor: colorScheme.primary,
                   progress: activityProgress,
                   onTap: () {
