@@ -151,6 +151,20 @@ class DailyActivity {
     );
   }
 
+  static int _parseInt(dynamic value, {int fallback = 0}) {
+    if (value == null) return fallback;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value) ?? double.tryParse(value)?.toInt() ?? fallback;
+    return fallback;
+  }
+
+  static double? _parseDouble(dynamic value) {
+    if (value == null) return null;
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value);
+    return null;
+  }
+
   factory DailyActivity.fromJson(Map<String, dynamic> json) {
     return DailyActivity(
       id: json['id']?.toString() ?? '',
@@ -159,10 +173,10 @@ class DailyActivity {
       category: ActivityCategory.fromStorageKey(json['activity_category']?.toString() ?? 'other'),
       sportCode: json['sport_code']?.toString(),
       activityLabel: json['activity_label']?.toString() ?? '',
-      durationMinutes: (json['duration_minutes'] as num?)?.toInt() ?? 0,
+      durationMinutes: _parseInt(json['duration_minutes']),
       startedAt: json['started_at'] != null ? DateTime.tryParse(json['started_at'].toString()) : null,
       endedAt: json['ended_at'] != null ? DateTime.tryParse(json['ended_at'].toString()) : null,
-      grossEnergyKcal: (json['gross_energy_kcal'] as num?)?.toDouble(),
+      grossEnergyKcal: _parseDouble(json['gross_energy_kcal']),
       source: json['source']?.toString() ?? 'manual',
       externalSyncId: json['external_sync_id']?.toString(),
       externalOrigin: json['external_origin']?.toString(),

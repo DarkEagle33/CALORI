@@ -106,5 +106,24 @@ void main() {
       expect(cleared.sportCode, isNull);
       expect(cleared.grossEnergyKcal, isNull);
     });
+
+    test('DailyActivity.fromJson parses Pydantic Decimal string gross_energy_kcal', () {
+      final parsed = DailyActivity.fromJson({
+        'id': 'act-sync-1',
+        'user_id': 'u1',
+        'log_date': '2026-12-18',
+        'activity_category': 'walking',
+        'activity_label': 'Daily Walking • 408 steps',
+        'duration_minutes': 4,
+        'gross_energy_kcal': '20.00',
+        'source': 'apple_health',
+        'external_sync_id': 'daily_walk_2026-12-18',
+        'external_origin': 'com.apple.CoreMotion',
+      });
+
+      expect(parsed.grossEnergyKcal, 20.0);
+      expect(parsed.durationMinutes, 4);
+      expect(parsed.externalSyncId, 'daily_walk_2026-12-18');
+    });
   });
 }
