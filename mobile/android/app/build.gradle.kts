@@ -17,7 +17,8 @@ if (hasReleaseSigning) {
 
 android {
     namespace = "com.calori.calori_mobile"
-    compileSdk = flutter.compileSdkVersion
+    // health 14.0.0 (androidx.health.connect:connect-client:1.2.0-alpha06) requires compileSdk 37+
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
