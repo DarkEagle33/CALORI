@@ -3,23 +3,92 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/calori_theme_palette.dart';
 import '../../core/widgets/premium_section_card.dart';
+import '../analytics/application/analytics_controller.dart';
+import '../onboarding/application/onboarding_controller.dart';
 import 'application/activity_controller.dart';
+import 'application/health_sync_controller.dart';
 import 'domain/activity_models.dart';
 import 'presentation/activity_logger_sheet.dart';
+import 'presentation/health_sync_summary_card.dart';
 
 /// Screen displaying the user's daily physical activity logs, category breakdown,
-/// date navigation, and entry logging.
-class ActivityScreen extends ConsumerWidget {
+/// date navigation, health-sensor step/calorie sync, and entry logging.
+class ActivityScreen extends ConsumerStatefulWidget {
   const ActivityScreen({super.key});
 
-  void _changeDate(WidgetRef ref, String currentDateKey, int dayOffset) {
+  @override
+  ConsumerState<ActivityScreen> createState() => _ActivityScreenState();
+}
+
+class _ActivityScreenState extends ConsumerState<ActivityScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final dateKey = ref.read(activityControllerProvider).selectedDateKey;
+      _syncHealthIfConnected(dateKey);
+    });
+  }
+
+  double? _resolveUserWeightKg() {
+    final analyticsState = ref.read(analyticsControllerProvider);
+    if (analyticsState.weightHistory.measurements.isNotEmpty) {
+      return analyticsState.weightHistory.measurements.last.weightKg;
+    }
+    return ref
+        .read(onboardingControllerProvider)
+        .completedRecord
+        ?.bodyMeasurements
+        .currentWeightKg;
+  }
+
+  Future<void> _syncHealthIfConnected(String dateKey) async {
+    final healthState = ref.read(healthSyncProvider);
+    if (!healthState.isConnected) return;
+    final isTr = mounted && Localizations.localeOf(context).languageCode == 'tr';
+    final ok = await ref.read(healthSyncProvider.notifier).syncDateIfConnected(
+          dateKey: dateKey,
+          userWeightKg: _resolveUserWeightKg(),
+          isTr: isTr,
+        );
+    if (ok && mounted) {
+      await ref
+          .read(activityControllerProvider.notifier)
+          .loadActivitiesForDate(dateKey);
+    }
+  }
+
+  Future<void> _connectOrSyncHealth(String dateKey) async {
+    final isTr = mounted && Localizations.localeOf(context).languageCode == 'tr';
+    final healthState = ref.read(healthSyncProvider);
+    final ok = healthState.isConnected
+        ? await ref.read(healthSyncProvider.notifier).syncDateIfConnected(
+              dateKey: dateKey,
+              userWeightKg: _resolveUserWeightKg(),
+              isTr: isTr,
+            )
+        : await ref.read(healthSyncProvider.notifier).connectAndSync(
+              dateKey: dateKey,
+              userWeightKg: _resolveUserWeightKg(),
+              isTr: isTr,
+            );
+    if (ok && mounted) {
+      await ref
+          .read(activityControllerProvider.notifier)
+          .loadActivitiesForDate(dateKey);
+    }
+  }
+
+  void _changeDate(String currentDateKey, int dayOffset) {
     final parsed = DateTime.tryParse(currentDateKey) ?? DateTime.now();
     final newDate = parsed.add(Duration(days: dayOffset));
     final newDateKey = newDate.toIso8601String().substring(0, 10);
     ref.read(activityControllerProvider.notifier).selectDate(newDateKey);
+    _syncHealthIfConnected(newDateKey);
   }
 
-  Future<void> _pickDate(BuildContext context, WidgetRef ref, String currentDateKey) async {
+  Future<void> _pickDate(BuildContext context, String currentDateKey) async {
     final parsed = DateTime.tryParse(currentDateKey) ?? DateTime.now();
     final picked = await showDatePicker(
       context: context,
@@ -29,11 +98,12 @@ class ActivityScreen extends ConsumerWidget {
     );
     if (picked != null) {
       final key = picked.toIso8601String().substring(0, 10);
-      ref.read(activityControllerProvider.notifier).selectDate(key);
+      await ref.read(activityControllerProvider.notifier).selectDate(key);
+      await _syncHealthIfConnected(key);
     }
   }
 
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref, DailyActivity activity) async {
+  Future<void> _confirmDelete(BuildContext context, DailyActivity activity) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -59,8 +129,9 @@ class ActivityScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(activityControllerProvider);
+    final healthState = ref.watch(healthSyncProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final tokens = theme.extension<CaloriThemeTokens>();
@@ -77,9 +148,12 @@ class ActivityScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh',
-            onPressed: () => ref
-                .read(activityControllerProvider.notifier)
-                .loadActivitiesForDate(state.selectedDateKey),
+            onPressed: () async {
+              await _syncHealthIfConnected(state.selectedDateKey);
+              await ref
+                  .read(activityControllerProvider.notifier)
+                  .loadActivitiesForDate(state.selectedDateKey);
+            },
           ),
         ],
       ),
@@ -92,12 +166,18 @@ class ActivityScreen extends ConsumerWidget {
         label: const Text('Log Activity'),
       ),
       body: RefreshIndicator(
-        onRefresh: () => ref
-            .read(activityControllerProvider.notifier)
-            .loadActivitiesForDate(state.selectedDateKey),
-        child: ListView(
+        onRefresh: () async {
+          await _syncHealthIfConnected(state.selectedDateKey);
+          await ref
+              .read(activityControllerProvider.notifier)
+              .loadActivitiesForDate(state.selectedDateKey);
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             // 1. Date Navigation Bar
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -114,10 +194,10 @@ class ActivityScreen extends ConsumerWidget {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.chevron_left_rounded),
-                    onPressed: () => _changeDate(ref, state.selectedDateKey, -1),
+                    onPressed: () => _changeDate(state.selectedDateKey, -1),
                   ),
                   InkWell(
-                    onTap: () => _pickDate(context, ref, state.selectedDateKey),
+                    onTap: () => _pickDate(context, state.selectedDateKey),
                     borderRadius: BorderRadius.circular(12),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -138,10 +218,18 @@ class ActivityScreen extends ConsumerWidget {
                   ),
                   IconButton(
                     icon: const Icon(Icons.chevron_right_rounded),
-                    onPressed: () => _changeDate(ref, state.selectedDateKey, 1),
+                    onPressed: () => _changeDate(state.selectedDateKey, 1),
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 14),
+
+            // 1.5. Health Sync Steps & Walking Calories Card
+            HealthSyncSummaryCard(
+              healthState: healthState,
+              selectedDateKey: state.selectedDateKey,
+              onConnectOrSync: () => _connectOrSyncHealth(state.selectedDateKey),
             ),
             const SizedBox(height: 14),
 
@@ -406,11 +494,12 @@ class ActivityScreen extends ConsumerWidget {
                       activity: act,
                       dateKey: act.dateKey,
                     ),
-                    onDelete: () => _confirmDelete(context, ref, act),
+                    onDelete: () => _confirmDelete(context, act),
                   )),
 
             const SizedBox(height: 80), // Fab spacing
-          ],
+            ],
+          ),
         ),
       ),
     );

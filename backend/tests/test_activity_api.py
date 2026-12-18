@@ -442,3 +442,115 @@ async def test_user_ownership_and_cross_user_isolation(session_factory) -> None:
         get_a = await client_a.get(f"/api/v1/activities/{activity_id}")
         assert get_a.status_code == status.HTTP_200_OK
         assert get_a.json()["activity_label"] == "User A Private Run"
+
+
+# ==============================================================================
+# 7. Health Sync Idempotent Upsert (/api/v1/activities/sync)
+# ==============================================================================
+
+
+@pytest.mark.asyncio
+async def test_sync_activity_creates_and_updates_idempotently(session_factory) -> None:
+    """POST /api/v1/activities/sync creates a synced entry and updates it in-place on re-sync."""
+    user_a = AuthenticatedUser(user_id=USER_A_ID, email="user_a@calori.app", role="authenticated")
+    app = build_app(session_factory, active_user=user_a)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        first_res = await client.post(
+            "/api/v1/activities/sync",
+            json={
+                "log_date": "2026-12-18",
+                "activity_category": "walking",
+                "activity_label": "Daily Walking • 4,200 steps",
+                "duration_minutes": 42,
+                "gross_energy_kcal": 195.5,
+                "source": "health_connect",
+                "external_sync_id": "daily_walk_2026-12-18",
+                "external_origin": "com.google.android.apps.healthdata",
+            },
+        )
+        assert first_res.status_code == status.HTTP_200_OK
+        first_body = first_res.json()
+        assert first_body["source"] == "health_connect"
+        assert first_body["external_sync_id"] == "daily_walk_2026-12-18"
+        assert first_body["duration_minutes"] == 42
+        assert Decimal(str(first_body["gross_energy_kcal"])) == Decimal("195.50")
+
+        # Re-sync later the same day with updated steps/calories -> updates same row
+        second_res = await client.post(
+            "/api/v1/activities/sync",
+            json={
+                "log_date": "2026-12-18",
+                "activity_category": "walking",
+                "activity_label": "Daily Walking • 9,150 steps",
+                "duration_minutes": 92,
+                "gross_energy_kcal": 410.0,
+                "source": "health_connect",
+                "external_sync_id": "daily_walk_2026-12-18",
+                "external_origin": "com.google.android.apps.healthdata",
+            },
+        )
+        assert second_res.status_code == status.HTTP_200_OK
+        second_body = second_res.json()
+        assert second_body["id"] == first_body["id"]
+        assert second_body["duration_minutes"] == 92
+        assert Decimal(str(second_body["gross_energy_kcal"])) == Decimal("410.00")
+        assert second_body["activity_label"] == "Daily Walking • 9,150 steps"
+
+        # Verify only a single row exists for that date
+        list_res = await client.get("/api/v1/activities", params={"date": "2026-12-18"})
+        assert list_res.status_code == status.HTTP_200_OK
+        assert len(list_res.json()) == 1
+
+
+@pytest.mark.asyncio
+async def test_sync_activity_rejects_manual_source(session_factory) -> None:
+    """POST /api/v1/activities/sync rejects non-health sources like manual or calori_workout."""
+    user_a = AuthenticatedUser(user_id=USER_A_ID, email="user_a@calori.app", role="authenticated")
+    app = build_app(session_factory, active_user=user_a)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        res = await client.post(
+            "/api/v1/activities/sync",
+            json={
+                "log_date": "2026-12-18",
+                "activity_category": "walking",
+                "activity_label": "Manual Walk",
+                "duration_minutes": 30,
+                "source": "manual",
+                "external_sync_id": "daily_walk_2026-12-18",
+            },
+        )
+        assert res.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+@pytest.mark.asyncio
+async def test_sync_activity_isolates_users(session_factory) -> None:
+    """Two users syncing the same external_sync_id receive isolated records."""
+    user_a = AuthenticatedUser(user_id=USER_A_ID, email="user_a@calori.app", role="authenticated")
+    user_b = AuthenticatedUser(user_id=USER_B_ID, email="user_b@calori.app", role="authenticated")
+
+    app_a = build_app(session_factory, active_user=user_a)
+    app_b = build_app(session_factory, active_user=user_b)
+
+    payload = {
+        "log_date": "2026-12-18",
+        "activity_category": "walking",
+        "activity_label": "Daily Walking • 5,000 steps",
+        "duration_minutes": 50,
+        "gross_energy_kcal": 220.0,
+        "source": "apple_health",
+        "external_sync_id": "daily_walk_2026-12-18",
+        "external_origin": "com.apple.CoreMotion",
+    }
+
+    async with AsyncClient(transport=ASGITransport(app=app_a), base_url="http://test") as client_a, AsyncClient(
+        transport=ASGITransport(app=app_b), base_url="http://test"
+    ) as client_b:
+        res_a = await client_a.post("/api/v1/activities/sync", json=payload)
+        res_b = await client_b.post("/api/v1/activities/sync", json=payload)
+        assert res_a.status_code == status.HTTP_200_OK
+        assert res_b.status_code == status.HTTP_200_OK
+        assert res_a.json()["id"] != res_b.json()["id"]
+        assert res_a.json()["user_id"] == USER_A_ID
+        assert res_b.json()["user_id"] == USER_B_ID

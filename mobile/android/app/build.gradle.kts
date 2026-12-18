@@ -27,7 +27,8 @@ android {
 
     defaultConfig {
         applicationId = "com.calori.calori_mobile"
-        minSdk = flutter.minSdkVersion
+        // Health Connect requires Android API 26 (Android 8.0) or higher.
+        minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

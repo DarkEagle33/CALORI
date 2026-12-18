@@ -93,4 +93,18 @@ class RemoteDailyActivityRepository implements ActivityRepository {
   Future<void> deleteActivity(String id) async {
     await _client.delete('/api/v1/activities/$id');
   }
+
+  @override
+  Future<DailyActivity> syncActivity(DailyActivity activity) async {
+    final payload = activity.toSyncPayload();
+    final response = await _client.post(
+      '/api/v1/activities/sync',
+      body: payload,
+    );
+
+    if (response is Map<String, dynamic>) {
+      return DailyActivity.fromJson(response);
+    }
+    throw StateError('Invalid response format when syncing activity');
+  }
 }

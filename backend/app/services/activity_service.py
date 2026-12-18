@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.activity import DailyActivityLog
 from app.models.domain_values import DEFAULT_DEDUP_STATUS
-from app.schemas.activity import DailyActivityCreate, DailyActivityUpdate
+from app.schemas.activity import (
+    DailyActivityCreate,
+    DailyActivitySyncUpsert,
+    DailyActivityUpdate,
+)
 
 
 async def create_activity_log(
@@ -144,3 +148,54 @@ async def delete_activity_log(
     await session.delete(activity)
     await session.commit()
     return True
+
+
+async def upsert_synced_activity_log(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    data: DailyActivitySyncUpsert,
+) -> DailyActivityLog:
+    """Idempotently create or update a health-synced activity log by (user_id, source, external_sync_id)."""
+    stmt = select(DailyActivityLog).where(
+        DailyActivityLog.user_id == user_id,
+        DailyActivityLog.source == data.source,
+        DailyActivityLog.external_sync_id == data.external_sync_id,
+    )
+    result = await session.execute(stmt)
+    existing = result.scalar_one_or_none()
+
+    if existing is not None:
+        existing.log_date = data.log_date
+        existing.activity_category = data.activity_category
+        existing.sport_code = data.sport_code
+        existing.activity_label = data.activity_label
+        existing.duration_minutes = data.duration_minutes
+        existing.started_at = data.started_at
+        existing.ended_at = data.ended_at
+        existing.gross_energy_kcal = data.gross_energy_kcal
+        existing.external_origin = data.external_origin
+        existing.source_deleted_at = None
+        await session.commit()
+        await session.refresh(existing)
+        return existing
+
+    activity = DailyActivityLog(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        log_date=data.log_date,
+        activity_category=data.activity_category,
+        sport_code=data.sport_code,
+        activity_label=data.activity_label,
+        duration_minutes=data.duration_minutes,
+        started_at=data.started_at,
+        ended_at=data.ended_at,
+        gross_energy_kcal=data.gross_energy_kcal,
+        source=data.source,
+        external_sync_id=data.external_sync_id,
+        external_origin=data.external_origin,
+        dedup_status=DEFAULT_DEDUP_STATUS,
+    )
+    session.add(activity)
+    await session.commit()
+    await session.refresh(activity)
+    return activity

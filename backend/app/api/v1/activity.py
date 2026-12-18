@@ -12,6 +12,7 @@ from app.api.deps import CurrentUserDep, RlsDbSessionDep
 from app.schemas.activity import (
     DailyActivityCreate,
     DailyActivityResponse,
+    DailyActivitySyncUpsert,
     DailyActivityUpdate,
 )
 from app.services.activity_service import (
@@ -20,6 +21,7 @@ from app.services.activity_service import (
     get_activity_log,
     list_activity_logs,
     update_activity_log,
+    upsert_synced_activity_log,
 )
 
 router = APIRouter(prefix="/activities", tags=["activities"])
@@ -51,6 +53,23 @@ async def create_activity_endpoint(
 ) -> DailyActivityResponse:
     user_id = _parse_user_uuid(current_user)
     activity = await create_activity_log(session=session, user_id=user_id, data=data)
+    return DailyActivityResponse.model_validate(activity)
+
+
+@router.post(
+    "/sync",
+    response_model=DailyActivityResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Upsert health-synced daily activity",
+    description="Idempotently create or update an activity synced from Apple Health/CoreMotion or Google Health Connect.",
+)
+async def sync_activity_endpoint(
+    data: DailyActivitySyncUpsert,
+    session: RlsDbSessionDep,
+    current_user: CurrentUserDep,
+) -> DailyActivityResponse:
+    user_id = _parse_user_uuid(current_user)
+    activity = await upsert_synced_activity_log(session=session, user_id=user_id, data=data)
     return DailyActivityResponse.model_validate(activity)
 
 

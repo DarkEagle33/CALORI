@@ -22,6 +22,9 @@ abstract class ActivityRepository {
 
   /// Deletes a physical activity entry by its ID.
   Future<void> deleteActivity(String id);
+
+  /// Idempotently upserts a health-synced activity (Apple Health / Health Connect).
+  Future<DailyActivity> syncActivity(DailyActivity activity);
 }
 
 /// In-memory mock repository used exclusively in debug builds with development mode active.
@@ -118,5 +121,30 @@ class LocalDevelopmentActivityRepository implements ActivityRepository {
   @override
   Future<void> deleteActivity(String id) async {
     _storage.remove(id);
+  }
+
+  @override
+  Future<DailyActivity> syncActivity(DailyActivity activity) async {
+    DailyActivity? existing;
+    if (activity.externalSyncId != null) {
+      for (final item in _storage.values) {
+        if (item.source == activity.source &&
+            item.externalSyncId == activity.externalSyncId) {
+          existing = item;
+          break;
+        }
+      }
+    }
+    if (existing != null) {
+      final updated = activity.copyWith(
+        id: existing.id,
+        userId: existing.userId,
+        createdAt: existing.createdAt,
+        updatedAt: DateTime.now(),
+      );
+      _storage[existing.id] = updated;
+      return updated;
+    }
+    return createActivity(activity);
   }
 }

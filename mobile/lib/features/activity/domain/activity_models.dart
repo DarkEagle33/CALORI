@@ -80,6 +80,8 @@ class DailyActivity {
     this.endedAt,
     this.grossEnergyKcal,
     this.source = 'manual',
+    this.externalSyncId,
+    this.externalOrigin,
     this.workoutSessionId,
     this.dedupStatus = 'primary',
     this.createdAt,
@@ -97,6 +99,8 @@ class DailyActivity {
   final DateTime? endedAt;
   final double? grossEnergyKcal;
   final String source;
+  final String? externalSyncId;
+  final String? externalOrigin;
   final String? workoutSessionId;
   final String dedupStatus;
   final DateTime? createdAt;
@@ -118,6 +122,8 @@ class DailyActivity {
     double? grossEnergyKcal,
     bool clearGrossEnergy = false,
     String? source,
+    String? externalSyncId,
+    String? externalOrigin,
     String? workoutSessionId,
     bool clearWorkoutSession = false,
     String? dedupStatus,
@@ -136,6 +142,8 @@ class DailyActivity {
       endedAt: clearEndedAt ? null : (endedAt ?? this.endedAt),
       grossEnergyKcal: clearGrossEnergy ? null : (grossEnergyKcal ?? this.grossEnergyKcal),
       source: source ?? this.source,
+      externalSyncId: externalSyncId ?? this.externalSyncId,
+      externalOrigin: externalOrigin ?? this.externalOrigin,
       workoutSessionId: clearWorkoutSession ? null : (workoutSessionId ?? this.workoutSessionId),
       dedupStatus: dedupStatus ?? this.dedupStatus,
       createdAt: createdAt ?? this.createdAt,
@@ -156,6 +164,8 @@ class DailyActivity {
       endedAt: json['ended_at'] != null ? DateTime.tryParse(json['ended_at'].toString()) : null,
       grossEnergyKcal: (json['gross_energy_kcal'] as num?)?.toDouble(),
       source: json['source']?.toString() ?? 'manual',
+      externalSyncId: json['external_sync_id']?.toString(),
+      externalOrigin: json['external_origin']?.toString(),
       workoutSessionId: json['workout_session_id']?.toString(),
       dedupStatus: json['dedup_status']?.toString() ?? 'primary',
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
@@ -176,8 +186,26 @@ class DailyActivity {
       if (endedAt != null) 'ended_at': endedAt!.toIso8601String(),
       if (grossEnergyKcal != null) 'gross_energy_kcal': grossEnergyKcal,
       'source': source,
+      if (externalSyncId != null) 'external_sync_id': externalSyncId,
+      if (externalOrigin != null) 'external_origin': externalOrigin,
       if (workoutSessionId != null) 'workout_session_id': workoutSessionId,
       'dedup_status': dedupStatus,
+    };
+  }
+
+  Map<String, dynamic> toSyncPayload() {
+    return {
+      'log_date': dateKey,
+      'activity_category': category.storageKey,
+      if (sportCode != null) 'sport_code': sportCode,
+      'activity_label': activityLabel,
+      'duration_minutes': durationMinutes,
+      if (startedAt != null) 'started_at': startedAt!.toIso8601String(),
+      if (endedAt != null) 'ended_at': endedAt!.toIso8601String(),
+      if (grossEnergyKcal != null) 'gross_energy_kcal': grossEnergyKcal,
+      'source': source,
+      if (externalSyncId != null) 'external_sync_id': externalSyncId,
+      if (externalOrigin != null) 'external_origin': externalOrigin,
     };
   }
 

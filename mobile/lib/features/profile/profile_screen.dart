@@ -17,7 +17,6 @@ import '../../core/theme/theme_persistence.dart';
 import '../../core/widgets/premium_section_card.dart';
 import '../activity/application/activity_controller.dart';
 import '../activity/application/health_sync_controller.dart';
-import '../activity/domain/activity_models.dart';
 import '../analytics/application/analytics_controller.dart';
 import '../auth/application/auth_controller.dart';
 import '../companion/application/companion_controller.dart';
@@ -412,68 +411,103 @@ class ProfileScreen extends ConsumerWidget {
                 buttonKey: const Key('profile_health_sync_button'),
                 icon: Icons.favorite_border_rounded,
                 title: isTr ? 'Sağlık Bağlantısı' : 'Health Sync',
-                value: healthSyncState.platformSourceName,
+                value: healthSyncState.localizedPlatformSourceName(isTr: isTr),
                 badge: healthSyncState.isConnected
                     ? (healthSyncState.syncedStepsToday > 0
-                        ? '${healthSyncState.syncedStepsToday} ${isTr ? 'adım' : 'steps'}'
+                        ? '${healthSyncState.syncedStepsToday} ${isTr ? 'adım' : 'steps'} • ${healthSyncState.syncedCaloriesToday.round()} kcal'
                         : (isTr ? 'Bağlı • Senkronize et' : 'Connected • Sync'))
                     : (isTr ? 'Bağlan' : 'Connect'),
                 accentColor: healthSyncState.isConnected
                     ? colorScheme.secondary
                     : colorScheme.primary,
                 onTap: () async {
+                  final todayKey =
+                      DateTime.now().toIso8601String().substring(0, 10);
+                  final weightKg = ref
+                      .read(onboardingControllerProvider)
+                      .completedRecord
+                      ?.bodyMeasurements
+                      .currentWeightKg;
+
                   if (!healthSyncState.isConnected) {
-                    await ref
+                    final ok = await ref
                         .read(healthSyncProvider.notifier)
-                        .toggleConnection();
+                        .connectAndSync(
+                          dateKey: todayKey,
+                          userWeightKg: weightKg,
+                          isTr: isTr,
+                        );
+                    if (ok) {
+                      await ref
+                          .read(activityControllerProvider.notifier)
+                          .loadActivitiesForDate(todayKey);
+                    }
+                    if (!context.mounted) return;
+                    final updated = ref.read(healthSyncProvider);
+                    final msg = ok
+                        ? (isTr
+                            ? '${updated.localizedPlatformSourceName(isTr: true)} bağlandı (${updated.syncedStepsToday} adım, ${updated.syncedCaloriesToday.round()} kcal).'
+                            : '${updated.localizedPlatformSourceName(isTr: false)} connected (${updated.syncedStepsToday} steps, ${updated.syncedCaloriesToday.round()} kcal).')
+                        : (updated.errorMessage ??
+                            (isTr
+                                ? 'Sağlık bağlantısı kurulamadı.'
+                                : 'Could not connect health sync.'));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(msg)),
+                    );
+                    return;
                   }
-                  if (!context.mounted) return;
-                  final stepsCtrl = TextEditingController(
-                    text: healthSyncState.syncedStepsToday > 0
-                        ? '${healthSyncState.syncedStepsToday}'
-                        : '8000',
-                  );
-                  final synced = await showDialog<int>(
+
+                  final action = await showDialog<String>(
                     context: context,
                     builder: (dCtx) => AlertDialog(
-                      title: Text(healthSyncState.platformSourceName),
-                      content: TextField(
-                        controller: stepsCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: isTr
-                              ? 'Bugünkü Adım Sayısı'
-                              : 'Today\'s Steps',
-                          border: const OutlineInputBorder(),
-                        ),
+                      title: Text(
+                        healthSyncState.localizedPlatformSourceName(isTr: isTr),
+                      ),
+                      content: Text(
+                        isTr
+                            ? 'Bugün: ${healthSyncState.syncedStepsToday} adım • ${healthSyncState.syncedCaloriesToday.round()} kcal yakıldı.'
+                            : 'Today: ${healthSyncState.syncedStepsToday} steps • ${healthSyncState.syncedCaloriesToday.round()} kcal burned.',
                       ),
                       actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(dCtx).pop('disconnect'),
+                          child: Text(
+                            isTr ? 'Bağlantıyı Kes' : 'Disconnect',
+                            style: TextStyle(
+                              color: Theme.of(dCtx).colorScheme.error,
+                            ),
+                          ),
+                        ),
                         TextButton(
                           onPressed: () => Navigator.of(dCtx).pop(),
                           child: Text(isTr ? 'Kapat' : 'Close'),
                         ),
                         FilledButton(
-                          onPressed: () => Navigator.of(dCtx).pop(
-                            int.tryParse(stepsCtrl.text.trim()),
+                          onPressed: () => Navigator.of(dCtx).pop('sync'),
+                          child: Text(
+                            isTr ? 'Şimdi Senkronize Et' : 'Sync Now',
                           ),
-                          child: Text(isTr ? 'Senkronize Et' : 'Sync'),
                         ),
                       ],
                     ),
                   );
-                  if (synced != null && synced > 0) {
-                    await ref
+
+                  if (action == 'disconnect') {
+                    await ref.read(healthSyncProvider.notifier).disconnect();
+                  } else if (action == 'sync') {
+                    final ok = await ref
                         .read(healthSyncProvider.notifier)
-                        .recordSyncedSteps(synced);
-                    final mins = (synced / 100).round().clamp(5, 180);
-                    await ref
-                        .read(activityControllerProvider.notifier)
-                        .createActivity(
-                          category: ActivityCategory.walking,
-                          activityLabel:
-                              '${healthSyncState.platformSourceName} ($synced)',
-                          durationMinutes: mins,
+                        .syncDateIfConnected(
+                          dateKey: todayKey,
+                          userWeightKg: weightKg,
+                          isTr: isTr,
                         );
+                    if (ok) {
+                      await ref
+                          .read(activityControllerProvider.notifier)
+                          .loadActivitiesForDate(todayKey);
+                    }
                   }
                 },
               ),

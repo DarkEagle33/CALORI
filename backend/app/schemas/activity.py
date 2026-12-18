@@ -136,6 +136,95 @@ class DailyActivityUpdate(BaseModel):
         return self
 
 
+SYNC_ACTIVITY_SOURCES: tuple[str, ...] = ("apple_health", "health_connect")
+
+
+class DailyActivitySyncUpsert(BaseModel):
+    """Schema for idempotent upsert of wearable/health-synced daily activity entries."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    log_date: date = Field(..., description="Date of the synced physical activity (YYYY-MM-DD)")
+    activity_category: str = Field(
+        "walking",
+        description=f"One of: {list(ACTIVITY_CATEGORIES)}",
+    )
+    sport_code: str | None = Field(
+        None,
+        description=f"Optional sport code from canonical list: {list(SPORT_CODES)}",
+    )
+    activity_label: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="User-facing descriptive label for the synced activity.",
+    )
+    duration_minutes: int = Field(
+        ...,
+        gt=0,
+        le=1440,
+        description="Duration in minutes (must be > 0 and <= 1440).",
+    )
+    started_at: datetime | None = Field(None, description="Optional activity start timestamp.")
+    ended_at: datetime | None = Field(None, description="Optional activity end timestamp.")
+    gross_energy_kcal: Decimal | None = Field(
+        None,
+        ge=0,
+        description="Optional gross/active energy expenditure in kcal.",
+    )
+    source: str = Field(
+        ...,
+        description=f"Health sync source. One of: {list(SYNC_ACTIVITY_SOURCES)}",
+    )
+    external_sync_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=256,
+        description="Deterministic external identifier for idempotent upsert per user and source.",
+    )
+    external_origin: str | None = Field(
+        None,
+        max_length=255,
+        description="Optional bundle/package identifier of the originating health provider.",
+    )
+
+    @model_validator(mode="after")
+    def validate_sync_activity(self) -> DailyActivitySyncUpsert:
+        if self.activity_category not in ACTIVITY_CATEGORIES:
+            raise ValueError(
+                f"Invalid activity_category '{self.activity_category}'. "
+                f"Must be one of: {list(ACTIVITY_CATEGORIES)}."
+            )
+
+        if self.sport_code is not None and self.sport_code not in SPORT_CODES:
+            raise ValueError(
+                f"Invalid sport_code '{self.sport_code}'. "
+                f"Must be one of: {list(SPORT_CODES)}."
+            )
+
+        if not self.activity_label.strip():
+            raise ValueError("activity_label must not be blank.")
+        self.activity_label = self.activity_label.strip()
+
+        if self.source not in SYNC_ACTIVITY_SOURCES:
+            raise ValueError(
+                f"Invalid sync source '{self.source}'. Must be one of: {list(SYNC_ACTIVITY_SOURCES)}."
+            )
+
+        if not self.external_sync_id.strip():
+            raise ValueError("external_sync_id must not be blank.")
+        self.external_sync_id = self.external_sync_id.strip()
+
+        if (self.started_at is None) != (self.ended_at is None):
+            raise ValueError("started_at and ended_at must both be set or both be null.")
+
+        if self.started_at is not None and self.ended_at is not None:
+            if self.ended_at <= self.started_at:
+                raise ValueError("ended_at must be strictly greater than started_at.")
+
+        return self
+
+
 class DailyActivityResponse(BaseModel):
     """Response schema for a daily activity log entry."""
 
