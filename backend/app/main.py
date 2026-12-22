@@ -2,18 +2,32 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import logging
 import time
 import uuid
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.health import router as health_router
 from app.api.v1 import api_v1_router
 from app.core.config import get_settings
+from app.core.database import engine
+from app.core.security import close_jwks_http_client
 
 logger = logging.getLogger("calori.http")
+
+
+@asynccontextmanager
+async def _lifespan(_application: FastAPI):
+    """Manage graceful startup and resource disposal on shutdown."""
+    try:
+        yield
+    finally:
+        await close_jwks_http_client()
+        await engine.dispose()
 
 
 def create_application() -> FastAPI:
@@ -27,8 +41,10 @@ def create_application() -> FastAPI:
         docs_url=None if is_production else "/docs",
         redoc_url=None if is_production else "/redoc",
         openapi_url=None if is_production else "/openapi.json",
+        lifespan=_lifespan,
     )
 
+    application.add_middleware(GZipMiddleware, minimum_size=500)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,

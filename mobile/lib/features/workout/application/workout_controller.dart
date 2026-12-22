@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/network_providers.dart';
 import '../../../core/notifications/local_notification_service.dart';
+import '../../../core/notifications/workout_live_activity_service.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../companion/application/companion_controller.dart';
 import '../../companion/domain/companion_models.dart';
@@ -26,6 +29,7 @@ class WorkoutDashboardState {
     this.selectedEquipmentFilter,
     required this.filteredExercises,
     this.activeSession,
+    this.restEndTime,
   });
 
   final String referenceDateKey;
@@ -37,6 +41,10 @@ class WorkoutDashboardState {
   final ExerciseEquipment? selectedEquipmentFilter;
   final List<Exercise> filteredExercises;
   final WorkoutSession? activeSession;
+  final DateTime? restEndTime;
+
+  bool get isResting =>
+      restEndTime != null && restEndTime!.isAfter(DateTime.now());
 
   List<WorkoutSession> get todayCompletedSessions => completedSessions
       .where((session) => session.dateKey == referenceDateKey)
@@ -58,6 +66,8 @@ class WorkoutDashboardState {
     List<Exercise>? filteredExercises,
     WorkoutSession? activeSession,
     bool clearActiveSession = false,
+    DateTime? restEndTime,
+    bool clearRestEndTime = false,
   }) {
     return WorkoutDashboardState(
       referenceDateKey: referenceDateKey ?? this.referenceDateKey,
@@ -74,6 +84,8 @@ class WorkoutDashboardState {
       filteredExercises: filteredExercises ?? this.filteredExercises,
       activeSession:
           clearActiveSession ? null : (activeSession ?? this.activeSession),
+      restEndTime:
+          clearRestEndTime ? null : (restEndTime ?? this.restEndTime),
     );
   }
 }
@@ -85,31 +97,60 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     required WorkoutRepository repository,
     required KiboCompanionController companionController,
     LocalNotificationServicePort? notificationService,
+    WorkoutLiveActivityPort? liveActivityService,
     String referenceDateKey = defaultReferenceDateKey,
   }) : _workoutRepository = repository,
        _kiboCompanion = companionController,
-       _notificationService = notificationService,
+       _notifService = notificationService,
+       _liveService = liveActivityService,
        super(_buildInitialState(repository, referenceDateKey)) {
-    _notificationService?.setWorkoutActionHandler(_handleLockScreenAction);
+    _notifService?.setWorkoutActionHandler(_handleLockScreenAction);
+    _liveService?.setActionHandler(_handleLockScreenAction);
   }
 
   final WorkoutRepository _workoutRepository;
   final KiboCompanionController _kiboCompanion;
-  final LocalNotificationServicePort? _notificationService;
+  final LocalNotificationServicePort? _notifService;
+  final WorkoutLiveActivityPort? _liveService;
   int _idCounter = 200;
+
+  static const int defaultRestSeconds = 90;
 
   void _handleLockScreenAction(String actionId) {
     if (!mounted) return;
-    if (actionId == DeviceLocalNotificationService.actionCompleteSet) {
-      completeNextActiveSet();
-    } else if (actionId == DeviceLocalNotificationService.actionNextExercise) {
-      skipToNextActiveExercise();
+    switch (actionId) {
+      case DeviceLocalNotificationService.actionCompleteSet:
+        completeNextActiveSet();
+      case DeviceLocalNotificationService.actionNextExercise:
+        skipToNextActiveExercise();
+      case WorkoutLiveActivityPort.actionRestStart:
+        startRestTimer(seconds: defaultRestSeconds);
+      case WorkoutLiveActivityPort.actionRestAdd30:
+        extendRestTimer(30);
+      case WorkoutLiveActivityPort.actionRestSkip:
+        skipRestTimer();
+    }
+  }
+
+  /// Drains and replays any iOS Lock Screen Live Activity actions tapped while
+  /// the Flutter engine was suspended, then refreshes the panel.
+  Future<void> syncPendingLockScreenActions() async {
+    final live = _liveService;
+    if (live == null || !mounted) return;
+    final pending = await live.consumePendingActions();
+    if (!mounted) return;
+    for (final actionId in pending) {
+      _handleLockScreenAction(actionId);
+    }
+    if (state.activeSession != null && pending.isEmpty) {
+      _syncLockScreenPanel();
     }
   }
 
   @override
   void dispose() {
-    _notificationService?.setWorkoutActionHandler(null);
+    _notifService?.setWorkoutActionHandler(null);
+    _liveService?.setActionHandler(null);
     super.dispose();
   }
 
@@ -197,6 +238,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
   }) {
     final existing = state.activeSession;
     if (existing != null) {
+      _syncLockScreenPanel();
       return existing;
     }
 
@@ -241,7 +283,8 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     );
 
     _saveActiveSession(newSession);
-    state = state.copyWith(activeSession: newSession);
+    state = state.copyWith(activeSession: newSession, clearRestEndTime: true);
+    _syncLockScreenPanel();
     _kiboCompanion.triggerContextualReaction(
       KiboContextualReaction.workoutStarted,
     );
@@ -316,7 +359,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     );
 
     _saveActiveSession(newSession);
-    state = state.copyWith(activeSession: newSession);
+    state = state.copyWith(activeSession: newSession, clearRestEndTime: true);
     _syncLockScreenPanel();
     _kiboCompanion.triggerContextualReaction(
       KiboContextualReaction.workoutStarted,
@@ -350,6 +393,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     );
     _saveActiveSession(updatedSession);
     state = state.copyWith(activeSession: updatedSession);
+    _syncLockScreenPanel();
   }
 
   /// Adds an exercise with explicit set/rep/weight details to today's active
@@ -432,6 +476,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     );
     _saveActiveSession(updatedSession);
     state = state.copyWith(activeSession: updatedSession);
+    _syncLockScreenPanel();
   }
 
   void moveExerciseInActiveSession({
@@ -589,7 +634,19 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
 
     final updatedSession = session.copyWith(exercises: updatedExercises);
     _saveActiveSession(updatedSession);
-    state = state.copyWith(activeSession: updatedSession);
+    final hasRemainingSets = updatedSession.exercises.any(
+      (we) => we.sets.any((s) => !s.isCompleted),
+    );
+    final nextRestEnd = (toggledSet != null &&
+            toggledSet!.isCompleted &&
+            hasRemainingSets)
+        ? DateTime.now().add(const Duration(seconds: defaultRestSeconds))
+        : null;
+    state = state.copyWith(
+      activeSession: updatedSession,
+      restEndTime: nextRestEnd,
+      clearRestEndTime: nextRestEnd == null,
+    );
     _syncLockScreenPanel();
 
     if (toggledSet != null &&
@@ -635,6 +692,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     final updatedSession = session.copyWith(exercises: updatedExercises);
     _saveActiveSession(updatedSession);
     state = state.copyWith(activeSession: updatedSession);
+    _syncLockScreenPanel();
   }
 
   bool updateActiveSessionDetails({
@@ -655,10 +713,41 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     return true;
   }
 
-  void triggerRestBetweenSets() {
+  void triggerRestBetweenSets({int seconds = defaultRestSeconds}) {
+    startRestTimer(seconds: seconds);
     _kiboCompanion.triggerContextualReaction(
       KiboContextualReaction.workoutRestingBetweenSets,
     );
+  }
+
+  /// Starts (or resets) the active workout rest countdown and updates the Lock Screen panel.
+  void startRestTimer({int seconds = defaultRestSeconds}) {
+    if (state.activeSession == null) return;
+    final clamped = seconds.clamp(15, 600);
+    state = state.copyWith(
+      restEndTime: DateTime.now().add(Duration(seconds: clamped)),
+    );
+    _syncLockScreenPanel();
+  }
+
+  /// Extends the active rest countdown by [extraSeconds] (or starts one if inactive).
+  void extendRestTimer(int extraSeconds) {
+    if (state.activeSession == null) return;
+    final now = DateTime.now();
+    final base = (state.restEndTime != null && state.restEndTime!.isAfter(now))
+        ? state.restEndTime!
+        : now;
+    state = state.copyWith(
+      restEndTime: base.add(Duration(seconds: extraSeconds.clamp(10, 300))),
+    );
+    _syncLockScreenPanel();
+  }
+
+  /// Clears the active rest countdown and returns the Lock Screen panel to lifting mode.
+  void skipRestTimer() {
+    if (state.restEndTime == null) return;
+    state = state.copyWith(clearRestEndTime: true);
+    _syncLockScreenPanel();
   }
 
   /// Finishes the active workout session, records it in history, recalculates
@@ -704,12 +793,16 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
       }
 
       _saveActiveSession(null);
-      _notificationService?.cancelActiveWorkoutLockPanel();
+      _notifService?.cancelActiveWorkoutLockPanel();
+      if (_liveService != null) {
+        unawaited(_liveService.end());
+      }
       state = state.copyWith(
         completedSessions: nextSessions,
         weeklySummary: nextSummary,
         personalRecords: nextPrs,
         clearActiveSession: true,
+        clearRestEndTime: true,
       );
 
       _kiboCompanion.triggerContextualReaction(
@@ -802,75 +895,133 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
 
     final updatedSession = session.copyWith(exercises: updatedExercises);
     _saveActiveSession(updatedSession);
-    state = state.copyWith(activeSession: updatedSession);
+    state = state.copyWith(activeSession: updatedSession, clearRestEndTime: true);
     _syncLockScreenPanel();
     return true;
   }
 
-  /// Syncs the current active workout exercise / superset & set progress to
-  /// the iOS / Android interactive Lock Screen notification panel.
+  /// Syncs the current active workout exercise / superset, rest timer, & set
+  /// progress to the native iOS Live Activity (Lock Screen + Dynamic Island),
+  /// falling back to the interactive local notification panel when unavailable.
   void _syncLockScreenPanel({String languageCode = 'tr'}) {
-    final svc = _notificationService;
-    if (svc == null) return;
+    final svc = _notifService;
+    final live = _liveService;
+    if (svc == null && live == null) return;
+
     final session = state.activeSession;
     if (session == null || session.exercises.isEmpty) {
-      svc.cancelActiveWorkoutLockPanel();
+      svc?.cancelActiveWorkoutLockPanel();
+      if (live != null) {
+        unawaited(live.end());
+      }
       return;
     }
 
+    var plannedSetsTotal = 0;
+    var completedSetsTotal = 0;
     WorkoutExercise? activeEx;
     WorkoutSet? nextSet;
     for (final we in session.exercises) {
+      plannedSetsTotal += we.sets.length;
       for (final s in we.sets) {
-        if (!s.isCompleted) {
+        if (s.isCompleted) {
+          completedSetsTotal += 1;
+        } else if (activeEx == null) {
           activeEx = we;
           nextSet = s;
-          break;
         }
       }
-      if (activeEx != null) break;
     }
 
     final isTr = languageCode.toLowerCase().startsWith('tr');
-    if (activeEx == null || nextSet == null) {
-      svc.showActiveWorkoutLockPanel(
-        title: isTr
-            ? 'CALORI • Antrenman Tamamlandı 🎉'
-            : 'CALORI • Workout Complete 🎉',
-        body: isTr
-            ? 'Tüm setler bitti! Kaydetmek için uygulamayı aç.'
-            : 'All sets done! Open CALORI to save your session.',
-        languageCode: languageCode,
-        isSuperset: false,
-        currentSet: 1,
-        totalSets: 1,
+    final isFinished = activeEx == null || nextSet == null;
+    final workoutTitle = isTr ? session.titleTr : session.titleEn;
+
+    late final String exTitle;
+    late final String detailText;
+    late final bool isSuperset;
+    late final int currentSetNum;
+    late final int totalSets;
+
+    if (isFinished) {
+      exTitle = isTr
+          ? 'CALORI • Antrenman Tamamlandı 🎉'
+          : 'CALORI • Workout Complete 🎉';
+      detailText = isTr
+          ? 'Tüm setler bitti! Kaydetmek için uygulamayı aç.'
+          : 'All sets done! Open CALORI to save your session.';
+      isSuperset = false;
+      currentSetNum = plannedSetsTotal > 0 ? plannedSetsTotal : 1;
+      totalSets = plannedSetsTotal > 0 ? plannedSetsTotal : 1;
+    } else {
+      final groupId = activeEx.supersetGroupId;
+      final paired = groupId != null
+          ? session.exercises
+              .where((e) => e.supersetGroupId == groupId)
+              .toList(growable: false)
+          : <WorkoutExercise>[activeEx];
+      isSuperset = paired.length >= 2;
+      exTitle = isSuperset
+          ? paired.map((e) => e.exercise.localizedName(languageCode)).join(' + ')
+          : activeEx.exercise.localizedName(languageCode);
+
+      totalSets = activeEx.sets.length;
+      currentSetNum = nextSet.setNumber;
+      final weightStr = nextSet.weightKg > 0
+          ? '${nextSet.weightKg.toStringAsFixed(nextSet.weightKg % 1 == 0 ? 0 : 1)} kg × '
+          : '';
+      detailText = isTr
+          ? '$weightStr${nextSet.reps} tekrar'
+          : '$weightStr${nextSet.reps} reps';
+    }
+
+    final restEnd = (!isFinished && state.isResting) ? state.restEndTime : null;
+    final livePayload = WorkoutLiveActivityState(
+      sessionId: session.id,
+      workoutTitle: workoutTitle,
+      startedAt: session.startTime,
+      exerciseTitle: exTitle,
+      detailText: detailText,
+      isSuperset: isSuperset,
+      currentSet: currentSetNum,
+      totalSets: totalSets,
+      completedSetsTotal: completedSetsTotal,
+      plannedSetsTotal: plannedSetsTotal > 0 ? plannedSetsTotal : 1,
+      isResting: restEnd != null,
+      restEndTime: restEnd,
+      isFinished: isFinished,
+      languageCode: languageCode,
+    );
+
+    if (live != null) {
+      unawaited(
+        live.startOrUpdate(livePayload).then((started) {
+          if (started) {
+            svc?.cancelActiveWorkoutLockPanel();
+            return;
+          }
+          _showFallbackNotificationPanel(
+            svc: svc,
+            exTitle: isSuperset ? '⚡ $exTitle' : exTitle,
+            detailText: isFinished
+                ? detailText
+                : 'Set $currentSetNum/$totalSets • $detailText',
+            languageCode: languageCode,
+            isSuperset: isSuperset,
+            currentSet: currentSetNum,
+            totalSets: totalSets,
+          );
+        }),
       );
       return;
     }
 
-    final groupId = activeEx.supersetGroupId;
-    final paired = groupId != null
-        ? session.exercises
-            .where((e) => e.supersetGroupId == groupId)
-            .toList(growable: false)
-        : <WorkoutExercise>[activeEx];
-    final isSuperset = paired.length >= 2;
-    final exTitle = isSuperset
-        ? '⚡ ${paired.map((e) => e.exercise.localizedName(languageCode)).join(' + ')}'
-        : activeEx.exercise.localizedName(languageCode);
-
-    final totalSets = activeEx.sets.length;
-    final currentSetNum = nextSet.setNumber;
-    final weightStr = nextSet.weightKg > 0
-        ? '${nextSet.weightKg.toStringAsFixed(nextSet.weightKg % 1 == 0 ? 0 : 1)} kg × '
-        : '';
-    final body = isTr
-        ? 'Set $currentSetNum/$totalSets • $weightStr${nextSet.reps} tekrar'
-        : 'Set $currentSetNum/$totalSets • $weightStr${nextSet.reps} reps';
-
-    svc.showActiveWorkoutLockPanel(
-      title: exTitle,
-      body: body,
+    _showFallbackNotificationPanel(
+      svc: svc,
+      exTitle: isSuperset ? '⚡ $exTitle' : exTitle,
+      detailText: isFinished
+          ? detailText
+          : 'Set $currentSetNum/$totalSets • $detailText',
       languageCode: languageCode,
       isSuperset: isSuperset,
       currentSet: currentSetNum,
@@ -878,11 +1029,34 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     );
   }
 
+  void _showFallbackNotificationPanel({
+    required LocalNotificationServicePort? svc,
+    required String exTitle,
+    required String detailText,
+    required String languageCode,
+    required bool isSuperset,
+    required int currentSet,
+    required int totalSets,
+  }) {
+    if (svc == null) return;
+    svc.showActiveWorkoutLockPanel(
+      title: exTitle,
+      body: detailText,
+      languageCode: languageCode,
+      isSuperset: isSuperset,
+      currentSet: currentSet,
+      totalSets: totalSets,
+    );
+  }
+
   /// Discards the active workout session without saving it to history.
   void discardActiveWorkout() {
     _saveActiveSession(null);
-    _notificationService?.cancelActiveWorkoutLockPanel();
-    state = state.copyWith(clearActiveSession: true);
+    _notifService?.cancelActiveWorkoutLockPanel();
+    if (_liveService != null) {
+      unawaited(_liveService.end());
+    }
+    state = state.copyWith(clearActiveSession: true, clearRestEndTime: true);
     _kiboCompanion.triggerContextualReaction(
       KiboContextualReaction.workoutDiscarded,
     );
@@ -940,6 +1114,9 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
         personalRecords: prs,
         activeSession: active,
       );
+      if (active != null) {
+        _syncLockScreenPanel();
+      }
     } catch (_) {
       // Retain existing state on failure without falling back to mock data
     }
@@ -980,10 +1157,12 @@ final workoutControllerProvider =
   }
   final repository = ref.watch(workoutRepositoryProvider);
   final notificationService = ref.watch(localNotificationServiceProvider);
+  final liveActivityService = ref.watch(workoutLiveActivityServiceProvider);
   final controller = WorkoutController(
     repository: repository,
     companionController: companionController,
     notificationService: notificationService,
+    liveActivityService: liveActivityService,
   );
   if (target == RepositoryTargetType.remoteApi) {
     Future.microtask(() => controller.refreshWorkoutData());

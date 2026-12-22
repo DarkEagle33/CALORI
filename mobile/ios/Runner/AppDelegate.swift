@@ -7,6 +7,7 @@ import UserNotifications
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let pedometer = CMPedometer()
   private var motionChannel: FlutterMethodChannel?
+  private var liveActivityChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -21,14 +22,23 @@ import UserNotifications
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
+    let messenger = engineBridge.applicationRegistrar.messenger()
+
     let channel = FlutterMethodChannel(
       name: "com.calori.app/ios_motion",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+      binaryMessenger: messenger
     )
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handleMotionMethodCall(call, result: result)
     }
     self.motionChannel = channel
+
+    let workoutLiveChannel = FlutterMethodChannel(
+      name: "com.calori.app/workout_live_activity",
+      binaryMessenger: messenger
+    )
+    WorkoutLiveActivityManager.shared.attach(channel: workoutLiveChannel)
+    self.liveActivityChannel = workoutLiveChannel
   }
 
   private func handleMotionMethodCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {

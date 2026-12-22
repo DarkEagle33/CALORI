@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:calori_mobile/core/notifications/local_notification_service.dart';
+import 'package:calori_mobile/core/notifications/workout_live_activity_service.dart';
 import 'package:calori_mobile/features/companion/application/companion_controller.dart';
 import 'package:calori_mobile/features/profile/domain/profile_settings_models.dart';
 import 'package:calori_mobile/features/workout/application/workout_controller.dart';
@@ -62,10 +63,93 @@ class _FakeNotificationService implements LocalNotificationServicePort {
   }) async {}
 }
 
+class _FakeLiveActivityService implements WorkoutLiveActivityPort {
+  _FakeLiveActivityService({this.supported = true});
+
+  final bool supported;
+  final List<WorkoutLiveActivityState> updates = [];
+  final List<String> pendingActions = [];
+  int endCount = 0;
+  void Function(String actionId)? handler;
+
+  @override
+  void setActionHandler(void Function(String actionId)? handler) {
+    this.handler = handler;
+  }
+
+  @override
+  Future<bool> isSupported() async => supported;
+
+  @override
+  Future<bool> startOrUpdate(WorkoutLiveActivityState state) async {
+    updates.add(state);
+    return supported;
+  }
+
+  @override
+  Future<void> end() async {
+    endCount += 1;
+  }
+
+  @override
+  Future<List<String>> consumePendingActions() async {
+    final copy = List<String>.from(pendingActions);
+    pendingActions.clear();
+    return copy;
+  }
+}
+
 void main() {
+  const sampleProgram = WorkoutProgram(
+    id: 'p_shoulder',
+    nameTr: 'Omuz Günü',
+    nameEn: 'Shoulder Day',
+    descriptionTr: 'Süper setli omuz',
+    descriptionEn: 'Superset shoulder',
+    daysPerWeek: 1,
+    levelTr: 'Özel',
+    levelEn: 'Custom',
+    isCustom: true,
+    days: [
+      WorkoutProgramDay(
+        id: 'd1',
+        nameTr: 'Omuz',
+        nameEn: 'Shoulders',
+        focusTr: 'Omuz',
+        focusEn: 'Shoulders',
+        estimatedMinutes: 45,
+        exercises: [
+          WorkoutProgramExercise(
+            exerciseId: 'ex_db_lateral_raise',
+            targetSets: 2,
+            targetRepsMin: 10,
+            targetRepsMax: 10,
+            targetWeightKg: 10.0,
+            supersetGroupId: 'ss_shoulder_1',
+          ),
+          WorkoutProgramExercise(
+            exerciseId: 'ex_cable_front_raise',
+            targetSets: 2,
+            targetRepsMin: 10,
+            targetRepsMax: 10,
+            targetWeightKg: 15.0,
+            supersetGroupId: 'ss_shoulder_1',
+          ),
+          WorkoutProgramExercise(
+            exerciseId: 'ex_skull_crusher',
+            targetSets: 2,
+            targetRepsMin: 12,
+            targetRepsMax: 12,
+            targetWeightKg: 25.0,
+          ),
+        ],
+      ),
+    ],
+  );
+
   group('Superset, Custom Weight & Lock Screen Interactive Panel', () {
     test(
-      'starts program with custom targetWeightKg, syncs Superset pairs as 1 set, and auto-advances Lock Screen panel',
+      'starts program with custom targetWeightKg, syncs Superset pairs as 1 set, and auto-advances fallback Lock Screen panel',
       () {
         final repo = LocalDevelopmentWorkoutRepository(seedInitialHistory: false);
         final companion = KiboCompanionController();
@@ -77,56 +161,9 @@ void main() {
         );
         addTearDown(controller.dispose);
 
-        const program = WorkoutProgram(
-          id: 'p_shoulder',
-          nameTr: 'Omuz Günü',
-          nameEn: 'Shoulder Day',
-          descriptionTr: 'Süper setli omuz',
-          descriptionEn: 'Superset shoulder',
-          daysPerWeek: 1,
-          levelTr: 'Özel',
-          levelEn: 'Custom',
-          isCustom: true,
-          days: [
-            WorkoutProgramDay(
-              id: 'd1',
-              nameTr: 'Omuz',
-              nameEn: 'Shoulders',
-              focusTr: 'Omuz',
-              focusEn: 'Shoulders',
-              estimatedMinutes: 45,
-              exercises: [
-                WorkoutProgramExercise(
-                  exerciseId: 'ex_db_lateral_raise',
-                  targetSets: 2,
-                  targetRepsMin: 10,
-                  targetRepsMax: 10,
-                  targetWeightKg: 10.0,
-                  supersetGroupId: 'ss_shoulder_1',
-                ),
-                WorkoutProgramExercise(
-                  exerciseId: 'ex_cable_front_raise',
-                  targetSets: 2,
-                  targetRepsMin: 10,
-                  targetRepsMax: 10,
-                  targetWeightKg: 15.0,
-                  supersetGroupId: 'ss_shoulder_1',
-                ),
-                WorkoutProgramExercise(
-                  exerciseId: 'ex_skull_crusher',
-                  targetSets: 2,
-                  targetRepsMin: 12,
-                  targetRepsMax: 12,
-                  targetWeightKg: 25.0,
-                ),
-              ],
-            ),
-          ],
-        );
-
         controller.startWorkoutFromProgramDay(
-          program: program,
-          day: program.days.first,
+          program: sampleProgram,
+          day: sampleProgram.days.first,
         );
 
         // Verify custom weights & superset group preserved
@@ -160,6 +197,94 @@ void main() {
         // Discard workout cancels Lock Screen panel
         controller.discardActiveWorkout();
         expect(fakeNotif.cancelCount, greaterThanOrEqualTo(1));
+      },
+    );
+
+    test(
+      'syncs native iOS Live Activity for quick sessions, rest timer (+30s/skip), and replays queued actions on resume',
+      () async {
+        final repo = LocalDevelopmentWorkoutRepository(seedInitialHistory: false);
+        final companion = KiboCompanionController();
+        final fakeNotif = _FakeNotificationService();
+        final fakeLive = _FakeLiveActivityService(supported: true);
+        final controller = WorkoutController(
+          repository: repo,
+          companionController: companion,
+          notificationService: fakeNotif,
+          liveActivityService: fakeLive,
+        );
+        addTearDown(controller.dispose);
+
+        // Quick custom workout MUST also start the Live Activity
+        controller.startOrResumeWorkoutSession(
+          titleTr: 'Göğüs Günü',
+          titleEn: 'Push Day',
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(fakeLive.updates, isNotEmpty);
+        expect(fakeLive.updates.last.workoutTitle, 'Göğüs Günü');
+        expect(fakeLive.updates.last.isResting, isFalse);
+        expect(fakeNotif.lockPanelUpdates, isEmpty);
+
+        // Start structured program -> completes superset set 1 -> triggers 90s rest countdown
+        controller.startWorkoutFromProgramDay(
+          program: sampleProgram,
+          day: sampleProgram.days.first,
+        );
+        fakeLive.handler!(WorkoutLiveActivityPort.actionCompleteSet);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(controller.state.isResting, isTrue);
+        final restBeforeExtend = controller.state.restEndTime!;
+        expect(fakeLive.updates.last.isResting, isTrue);
+        expect(fakeLive.updates.last.completedSetsTotal, 2);
+        expect(fakeLive.updates.last.plannedSetsTotal, 6);
+
+        // Tap "+30sn" on Lock Screen
+        fakeLive.handler!(WorkoutLiveActivityPort.actionRestAdd30);
+        expect(
+          controller.state.restEndTime!.isAfter(restBeforeExtend),
+          isTrue,
+        );
+
+        // Tap "Dinlenmeyi Geç" on Lock Screen
+        fakeLive.handler!(WorkoutLiveActivityPort.actionRestSkip);
+        expect(controller.state.isResting, isFalse);
+        expect(fakeLive.updates.last.isResting, isFalse);
+
+        // Simulate action tapped while Flutter was suspended -> replayed on resume
+        fakeLive.pendingActions.add(WorkoutLiveActivityPort.actionCompleteSet);
+        await controller.syncPendingLockScreenActions();
+        expect(fakeLive.updates.last.isSuperset, isFalse);
+        expect(fakeLive.updates.last.exerciseTitle, contains('Skull Crusher'));
+
+        // Ending workout ends Live Activity
+        controller.discardActiveWorkout();
+        expect(fakeLive.endCount, greaterThanOrEqualTo(1));
+      },
+    );
+
+    test(
+      'falls back to LocalNotificationService automatically when Live Activities are disabled',
+      () async {
+        final repo = LocalDevelopmentWorkoutRepository(seedInitialHistory: false);
+        final companion = KiboCompanionController();
+        final fakeNotif = _FakeNotificationService();
+        final fakeLive = _FakeLiveActivityService(supported: false);
+        final controller = WorkoutController(
+          repository: repo,
+          companionController: companion,
+          notificationService: fakeNotif,
+          liveActivityService: fakeLive,
+        );
+        addTearDown(controller.dispose);
+
+        controller.startOrResumeWorkoutSession();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(fakeLive.updates, hasLength(1));
+        expect(fakeNotif.lockPanelUpdates, hasLength(1));
       },
     );
   });

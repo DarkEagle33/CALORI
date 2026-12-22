@@ -48,18 +48,38 @@ class _CachedJWKEntry:
     expires_at: float
 
 
+_shared_jwks_client: httpx.AsyncClient | None = None
+
+
+def _get_jwks_http_client() -> httpx.AsyncClient:
+    """Return a lazily initialized shared HTTP client for JWKS fetches."""
+    global _shared_jwks_client
+    if _shared_jwks_client is None or _shared_jwks_client.is_closed:
+        _shared_jwks_client = httpx.AsyncClient(follow_redirects=False)
+    return _shared_jwks_client
+
+
+async def close_jwks_http_client() -> None:
+    """Close the shared JWKS HTTP client cleanly on application shutdown."""
+    global _shared_jwks_client
+    if _shared_jwks_client is not None and not _shared_jwks_client.is_closed:
+        await _shared_jwks_client.aclose()
+    _shared_jwks_client = None
+
+
 async def _default_jwks_fetcher(jwks_url: str, timeout: float) -> dict[str, Any]:
-    """Fetch a JWKS document asynchronously without blocking the FastAPI event loop."""
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-        response = await client.get(
-            jwks_url,
-            headers={"Accept": "application/json"},
-        )
-        response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict) or not isinstance(data.get("keys"), list):
-            raise ValueError("Invalid JWKS document structure.")
-        return data
+    """Fetch a JWKS document asynchronously reusing pooled TLS connections."""
+    client = _get_jwks_http_client()
+    response = await client.get(
+        jwks_url,
+        headers={"Accept": "application/json"},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    data = response.json()
+    if not isinstance(data, dict) or not isinstance(data.get("keys"), list):
+        raise ValueError("Invalid JWKS document structure.")
+    return data
 
 
 class BoundedJWKSCache:

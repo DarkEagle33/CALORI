@@ -13,6 +13,7 @@ import '../core/routing/app_router.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/theme_persistence.dart';
 import '../features/profile/application/profile_settings_controller.dart';
+import '../features/workout/application/workout_controller.dart';
 
 /// Root locale state provider (defaults to English, supports Turkish and English).
 final appLocaleProvider = StateProvider<Locale?>((ref) => null);
@@ -44,6 +45,15 @@ class _CaloriAppState extends ConsumerState<CaloriApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _triggerBackendWarmUp();
+      try {
+        unawaited(
+          ref
+              .read(workoutControllerProvider.notifier)
+              .syncPendingLockScreenActions(),
+        );
+      } catch (_) {
+        // Ignore if user is unauthenticated and workout repository is blocked.
+      }
     }
   }
 

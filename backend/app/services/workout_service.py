@@ -777,22 +777,22 @@ async def update_workout_set(
 ) -> WorkoutSet:
     """Update metrics, repetitions, or completion state of a workout set."""
     stmt = (
-        select(WorkoutSet)
+        select(WorkoutSet, WorkoutSessionExercise.workout_session_id)
         .join(WorkoutSessionExercise, WorkoutSet.workout_session_exercise_id == WorkoutSessionExercise.id)
         .where(
             WorkoutSet.id == set_id,
             WorkoutSet.user_id == user_id,
         )
     )
-    workout_set = await session.scalar(stmt)
-    if workout_set is None:
+    row = (await session.execute(stmt)).one_or_none()
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Workout set not found or not owned by user.",
         )
 
-    session_exercise = await session.get(WorkoutSessionExercise, workout_set.workout_session_exercise_id)
-    session_obj = await session.get(WorkoutSession, session_exercise.workout_session_id, with_for_update=True)
+    workout_set, parent_session_id = row
+    session_obj = await session.get(WorkoutSession, parent_session_id, with_for_update=True)
     if session_obj is None or session_obj.status != "in_progress":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -823,19 +823,23 @@ async def delete_workout_set(
     set_id: uuid.UUID,
 ) -> None:
     """Delete a workout set from an active session exercise."""
-    stmt = select(WorkoutSet).where(
-        WorkoutSet.id == set_id,
-        WorkoutSet.user_id == user_id,
+    stmt = (
+        select(WorkoutSet, WorkoutSessionExercise.workout_session_id)
+        .join(WorkoutSessionExercise, WorkoutSet.workout_session_exercise_id == WorkoutSessionExercise.id)
+        .where(
+            WorkoutSet.id == set_id,
+            WorkoutSet.user_id == user_id,
+        )
     )
-    workout_set = await session.scalar(stmt)
-    if workout_set is None:
+    row = (await session.execute(stmt)).one_or_none()
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Workout set not found or not owned by user.",
         )
 
-    session_exercise = await session.get(WorkoutSessionExercise, workout_set.workout_session_exercise_id)
-    session_obj = await session.get(WorkoutSession, session_exercise.workout_session_id, with_for_update=True)
+    workout_set, parent_session_id = row
+    session_obj = await session.get(WorkoutSession, parent_session_id, with_for_update=True)
     if session_obj is None or session_obj.status != "in_progress":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

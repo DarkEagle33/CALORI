@@ -8,6 +8,18 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../../features/profile/domain/profile_settings_models.dart';
 
+/// Top-level entry point required by `flutter_local_notifications` so action
+/// taps on the Lock Screen do not crash or drop when the app is backgrounded.
+@pragma('vm:entry-point')
+void caloriBackgroundNotificationResponseHandler(
+  NotificationResponse response,
+) {
+  // Background notification tap handled; foreground/resumed isolate syncs state.
+  debugPrint(
+    '[LocalNotificationService] Background action received: ${response.actionId}',
+  );
+}
+
 /// Abstract port for scheduling and cancelling local device reminders.
 abstract interface class LocalNotificationServicePort {
   Future<void> syncPreferences(
@@ -118,6 +130,8 @@ class DeviceLocalNotificationService implements LocalNotificationServicePort {
             _workoutActionHandler?.call(actionId);
           }
         },
+        onDidReceiveBackgroundNotificationResponse:
+            caloriBackgroundNotificationResponseHandler,
       );
 
       if (Platform.isIOS) {
@@ -361,10 +375,12 @@ class DeviceLocalNotificationService implements LocalNotificationServicePort {
         body,
         NotificationDetails(
           android: AndroidNotificationDetails(
-            'calori_active_workout_channel',
+            'calori_active_workout_channel_v2',
             isTr ? 'Aktif Antrenman Paneli' : 'Active Workout Panel',
-            importance: Importance.low,
+            importance: Importance.high,
             priority: Priority.high,
+            playSound: false,
+            enableVibration: false,
             ongoing: true,
             autoCancel: false,
             onlyAlertOnce: true,
@@ -385,9 +401,10 @@ class DeviceLocalNotificationService implements LocalNotificationServicePort {
           iOS: const DarwinNotificationDetails(
             presentAlert: true,
             presentBanner: true,
+            presentList: true,
             presentSound: false,
             categoryIdentifier: workoutCategoryId,
-            interruptionLevel: InterruptionLevel.timeSensitive,
+            interruptionLevel: InterruptionLevel.active,
           ),
         ),
       );

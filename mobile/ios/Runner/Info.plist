@@ -74,6 +74,10 @@
 	<string>CALORI needs photo library access so you can select meal photos for nutrition analysis.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>CALORI uses motion and fitness sensor data to display your daily steps and walking calories burned.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

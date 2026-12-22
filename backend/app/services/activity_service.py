@@ -8,8 +8,10 @@ from typing import Sequence
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, desc, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import apply_supabase_rls_context
 from app.models.activity import DailyActivityLog
 from app.models.domain_values import DEFAULT_DEDUP_STATUS
 from app.schemas.activity import (
@@ -196,6 +198,27 @@ async def upsert_synced_activity_log(
         dedup_status=DEFAULT_DEDUP_STATUS,
     )
     session.add(activity)
-    await session.commit()
-    await session.refresh(activity)
-    return activity
+    try:
+        await session.commit()
+        await session.refresh(activity)
+        return activity
+    except IntegrityError:
+        await session.rollback()
+        await apply_supabase_rls_context(session=session, user_id=str(user_id))
+        retry_result = await session.execute(stmt)
+        existing = retry_result.scalar_one_or_none()
+        if existing is None:
+            raise
+        existing.log_date = data.log_date
+        existing.activity_category = data.activity_category
+        existing.sport_code = data.sport_code
+        existing.activity_label = data.activity_label
+        existing.duration_minutes = data.duration_minutes
+        existing.started_at = data.started_at
+        existing.ended_at = data.ended_at
+        existing.gross_energy_kcal = data.gross_energy_kcal
+        existing.external_origin = data.external_origin
+        existing.source_deleted_at = None
+        await session.commit()
+        await session.refresh(existing)
+        return existing

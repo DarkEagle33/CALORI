@@ -31,6 +31,8 @@ engine: AsyncEngine = create_async_engine(
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
     pool_pre_ping=True,
+    pool_recycle=300,
+    pool_timeout=30,
     connect_args=_asyncpg_connect_args,
     future=True,
 )
@@ -63,10 +65,9 @@ async def apply_supabase_rls_context(
     bind = session.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
         await session.execute(
-            text("SELECT set_config('request.jwt.claim.sub', :sub, true)"),
-            {"sub": user_id},
-        )
-        await session.execute(
-            text("SELECT set_config('request.jwt.claim.role', :role, true)"),
-            {"role": role},
+            text(
+                "SELECT set_config('request.jwt.claim.sub', :sub, true), "
+                "set_config('request.jwt.claim.role', :role, true)"
+            ),
+            {"sub": user_id, "role": role},
         )

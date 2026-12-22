@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import and_, case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.activity import DailyActivityLog
@@ -82,82 +82,90 @@ async def build_kibo_user_context(
             today_carbs = float(meal_row[3] or 0.0)
             today_fat = float(meal_row[4] or 0.0)
 
-    # Completed workouts today and in last 7 days
-    today_workout_count = await session.scalar(
-        select(func.count(WorkoutSession.id)).where(
-            WorkoutSession.user_id == user_id,
-            WorkoutSession.status == "completed",
-            WorkoutSession.started_at >= today_start_utc,
-        )
-    )
-    today_completed_workouts = (
-        int(today_workout_count) if today_workout_count and int(today_workout_count) > 0 else None
-    )
-
-    workout_count = await session.scalar(
-        select(func.count(WorkoutSession.id)).where(
-            WorkoutSession.user_id == user_id,
-            WorkoutSession.status == "completed",
-            WorkoutSession.started_at >= seven_days_ago_utc,
-        )
-    )
-    recent_workouts = int(workout_count) if workout_count and int(workout_count) > 0 else None
-
-    # Logged daily activities today and in last 7 days (never inferred as rest when absent)
-    today_activity_rows = (
+    # Completed workouts today and in last 7 days (single conditional aggregation query)
+    workout_agg = (
         await session.execute(
             select(
-                DailyActivityLog.activity_category,
-                DailyActivityLog.duration_minutes,
+                func.count(WorkoutSession.id),
+                func.sum(
+                    case(
+                        (WorkoutSession.started_at >= today_start_utc, 1),
+                        else_=0,
+                    )
+                ),
+            ).where(
+                WorkoutSession.user_id == user_id,
+                WorkoutSession.status == "completed",
+                WorkoutSession.started_at >= seven_days_ago_utc,
+            )
+        )
+    ).one()
+    workout_count = int(workout_agg[0] or 0)
+    today_workout_count = int(workout_agg[1] or 0)
+    today_completed_workouts = today_workout_count if today_workout_count > 0 else None
+    recent_workouts = workout_count if workout_count > 0 else None
+
+    # Logged daily activities today and in last 7 days (single conditional aggregation query)
+    activity_agg = (
+        await session.execute(
+            select(
+                func.count(DailyActivityLog.id),
+                func.sum(
+                    case(
+                        (DailyActivityLog.log_date == today, 1),
+                        else_=0,
+                    )
+                ),
+                func.sum(
+                    case(
+                        (DailyActivityLog.log_date == today, DailyActivityLog.duration_minutes),
+                        else_=0,
+                    )
+                ),
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                DailyActivityLog.log_date == today,
+                                DailyActivityLog.activity_category == "walking",
+                            ),
+                            DailyActivityLog.duration_minutes,
+                        ),
+                        else_=0,
+                    )
+                ),
             ).where(
                 DailyActivityLog.user_id == user_id,
-                DailyActivityLog.log_date == today,
+                DailyActivityLog.log_date >= seven_days_ago,
                 DailyActivityLog.source_deleted_at.is_(None),
                 DailyActivityLog.dedup_status != "duplicate",
             )
         )
+    ).one()
+    recent_activity_total = int(activity_agg[0] or 0)
+    today_activity_total = int(activity_agg[1] or 0)
+    today_minutes_total = int(activity_agg[2] or 0)
+    today_walking_total = int(activity_agg[3] or 0)
+    recent_activities = recent_activity_total if recent_activity_total > 0 else None
+    today_activity_logs_count: int | None = today_activity_total if today_activity_total > 0 else None
+    today_activity_minutes: int | None = today_minutes_total if today_activity_total > 0 else None
+    today_walking_minutes: int | None = today_walking_total if today_walking_total > 0 else None
+
+    # Weight measurements: total count + latest 2 weights in a single window query
+    weight_rows = (
+        await session.execute(
+            select(
+                WeightMeasurement.weight_kg,
+                func.count(WeightMeasurement.id).over().label("total_count"),
+            )
+            .where(WeightMeasurement.user_id == user_id)
+            .order_by(desc(WeightMeasurement.log_date), desc(WeightMeasurement.measured_at))
+            .limit(2)
+        )
     ).all()
-    today_activity_logs_count: int | None = None
-    today_activity_minutes: int | None = None
-    today_walking_minutes: int | None = None
-    if today_activity_rows:
-        today_activity_logs_count = len(today_activity_rows)
-        today_activity_minutes = sum(int(row[1]) for row in today_activity_rows)
-        walking_sum = sum(int(row[1]) for row in today_activity_rows if row[0] == "walking")
-        today_walking_minutes = walking_sum if walking_sum > 0 else None
-
-    activity_count = await session.scalar(
-        select(func.count(DailyActivityLog.id)).where(
-            DailyActivityLog.user_id == user_id,
-            DailyActivityLog.log_date >= seven_days_ago,
-            DailyActivityLog.source_deleted_at.is_(None),
-            DailyActivityLog.dedup_status != "duplicate",
-        )
-    )
-    recent_activities = int(activity_count) if activity_count and int(activity_count) > 0 else None
-
-    # Weight measurements (strictly owned by user_id; never fabricated)
-    weight_total = await session.scalar(
-        select(func.count(WeightMeasurement.id)).where(WeightMeasurement.user_id == user_id)
-    )
-    weight_count = int(weight_total) if weight_total and int(weight_total) > 0 else None
-    latest_weight_kg: float | None = None
-    previous_weight_kg: float | None = None
-    if weight_count:
-        recent_weights = list(
-            (
-                await session.scalars(
-                    select(WeightMeasurement.weight_kg)
-                    .where(WeightMeasurement.user_id == user_id)
-                    .order_by(desc(WeightMeasurement.log_date), desc(WeightMeasurement.measured_at))
-                    .limit(2)
-                )
-            ).all()
-        )
-        if recent_weights:
-            latest_weight_kg = float(recent_weights[0])
-        if len(recent_weights) >= 2:
-            previous_weight_kg = float(recent_weights[1])
+    weight_count: int | None = int(weight_rows[0][1]) if weight_rows else None
+    latest_weight_kg: float | None = float(weight_rows[0][0]) if weight_rows else None
+    previous_weight_kg: float | None = float(weight_rows[1][0]) if len(weight_rows) >= 2 else None
 
     return KiboContextSnapshot(
         language_code=language_code,
