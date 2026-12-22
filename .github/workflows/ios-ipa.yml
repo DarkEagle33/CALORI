@@ -41,12 +41,25 @@ jobs:
 
       - name: Select Xcode 26 if available (required by device_info_plus 13.x)
         run: |
+          XCODE_DIR=""
           if [ -n "${XCODE_26_DEVELOPER_DIR:-}" ] && [ -d "$XCODE_26_DEVELOPER_DIR" ]; then
-            sudo xcode-select -s "$XCODE_26_DEVELOPER_DIR"
-          elif [ -d "/Applications/Xcode_26.3.app/Contents/Developer" ]; then
-            sudo xcode-select -s "/Applications/Xcode_26.3.app/Contents/Developer"
+            XCODE_DIR="$XCODE_26_DEVELOPER_DIR"
+          else
+            FOUND=$(ls -d /Applications/Xcode_26*.app/Contents/Developer 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$FOUND" ] && [ -d "$FOUND" ]; then
+              XCODE_DIR="$FOUND"
+            fi
+          fi
+          if [ -n "$XCODE_DIR" ]; then
+            echo "Selecting Xcode at: $XCODE_DIR"
+            sudo xcode-select -s "$XCODE_DIR"
+            echo "DEVELOPER_DIR=$XCODE_DIR" >> "$GITHUB_ENV"
+          else
+            echo "WARNING: No Xcode 26 found; available Xcode versions:"
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
           fi
           xcodebuild -version
+          xcodebuild -showsdks | grep iphoneos || true
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
