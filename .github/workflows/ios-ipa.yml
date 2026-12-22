@@ -39,6 +39,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Select Xcode 26 if available (required by device_info_plus 13.x)
+        run: |
+          if [ -n "${XCODE_26_DEVELOPER_DIR:-}" ] && [ -d "$XCODE_26_DEVELOPER_DIR" ]; then
+            sudo xcode-select -s "$XCODE_26_DEVELOPER_DIR"
+          elif [ -d "/Applications/Xcode_26.3.app/Contents/Developer" ]; then
+            sudo xcode-select -s "/Applications/Xcode_26.3.app/Contents/Developer"
+          fi
+          xcodebuild -version
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
