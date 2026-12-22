@@ -252,6 +252,21 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen>
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Container(
+              width: 10,
+              height: 10,
+              margin: const EdgeInsets.only(right: 9),
+              decoration: BoxDecoration(
+                color: colorScheme.primary,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: colorScheme.primary.withValues(alpha: 0.45),
+                    blurRadius: 8,
+                  ),
+                ],
+              ),
+            ),
             Text(l10n.appTitle),
           ],
         ),
@@ -261,10 +276,14 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen>
             tooltip: l10n.aiAssistantTitle,
             onPressed: () => KiboChatScreen.open(context),
             icon: Container(
-              padding: const EdgeInsets.all(7),
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: colorScheme.primary.withValues(alpha: 0.28),
+                  width: 1,
+                ),
               ),
               child: Icon(
                 Icons.auto_awesome_rounded,
@@ -291,29 +310,35 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen>
               onPressed: openQuickActionMenu,
               backgroundColor: colorScheme.primary,
               foregroundColor: colorScheme.onPrimary,
-              elevation: 3,
+              elevation: 4,
+              shape: const StadiumBorder(),
               icon: const Icon(Icons.photo_camera_outlined, size: 20),
               label: Text(
                 isTr ? 'Öğün Ekle' : 'Log Meal',
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             )
           : null,
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: colorScheme.surface,
-          border: Border(
-            top: BorderSide(color: theme.dividerColor, width: 1),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: Container(
+          decoration: BoxDecoration(
+            color: colorScheme.surface,
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: theme.dividerColor, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: theme.brightness == Brightness.dark ? 0.42 : 0.07,
+                ),
+                blurRadius: 20,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 16,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        child: NavigationBar(
+          clipBehavior: Clip.antiAlias,
+          child: NavigationBar(
           key: const Key('calori_bottom_navigation'),
           selectedIndex: activeDestination.index,
           onDestinationSelected: (index) {
@@ -351,6 +376,7 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen>
               label: l10n.navProfile,
             ),
           ],
+        ),
         ),
       ),
     );

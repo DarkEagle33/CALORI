@@ -120,6 +120,8 @@ class ProfileScreen extends ConsumerWidget {
 
     final activePalette = ref.watch(selectedThemePaletteProvider);
     final paletteController = ref.read(selectedThemePaletteProvider.notifier);
+    final activeThemeMode = ref.watch(selectedThemeModeProvider);
+    final themeModeController = ref.read(selectedThemeModeProvider.notifier);
 
     final companionState = ref.watch(kiboCompanionProvider);
     final companionController = ref.read(kiboCompanionProvider.notifier);
@@ -535,6 +537,35 @@ class ProfileScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Obsidian Dark / Alabaster Light / System mode toggle
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('theme_mode_dark'),
+                    label: Text(isTr ? 'Obsidian Koyu' : 'Obsidian Dark'),
+                    selected: activeThemeMode == ThemeMode.dark,
+                    onSelected: (_) =>
+                        themeModeController.selectThemeMode(ThemeMode.dark),
+                  ),
+                  ChoiceChip(
+                    key: const ValueKey('theme_mode_light'),
+                    label: Text(isTr ? 'Alabaster Açık' : 'Alabaster Light'),
+                    selected: activeThemeMode == ThemeMode.light,
+                    onSelected: (_) =>
+                        themeModeController.selectThemeMode(ThemeMode.light),
+                  ),
+                  ChoiceChip(
+                    key: const ValueKey('theme_mode_system'),
+                    label: Text(isTr ? 'Sistem' : 'System'),
+                    selected: activeThemeMode == ThemeMode.system,
+                    onSelected: (_) =>
+                        themeModeController.selectThemeMode(ThemeMode.system),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               // Compact 4-palette horizontal swatch row
               Wrap(
                 spacing: 8,

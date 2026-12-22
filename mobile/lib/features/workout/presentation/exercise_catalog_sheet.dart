@@ -32,6 +32,8 @@ String localizedMuscleGroupName(AppLocalizations l10n, MuscleGroup group) {
       return l10n.workoutMuscleCore;
     case MuscleGroup.fullBody:
       return l10n.workoutMuscleFullBody;
+    case MuscleGroup.cardio:
+      return l10n.localeName.startsWith('tr') ? 'Kardiyo' : 'Cardio';
   }
 }
 
@@ -53,6 +55,10 @@ String localizedEquipmentName(
       return l10n.workoutEquipKettlebell;
     case ExerciseEquipment.bodyweight:
       return l10n.workoutEquipBodyweight;
+    case ExerciseEquipment.cardioMachine:
+      return l10n.localeName.startsWith('tr')
+          ? 'Kardiyo Makinesi'
+          : 'Cardio Machine';
   }
 }
 

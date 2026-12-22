@@ -58,6 +58,8 @@ public struct CompleteWorkoutSetIntent: LiveActivityIntent {
   public static var description = IntentDescription(
     "Marks the active workout set (or superset pair) as completed in CALORI."
   )
+  public static var openAppWhenRun: Bool = false
+  public static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   public init() {}
 
@@ -73,6 +75,8 @@ public struct SkipWorkoutExerciseIntent: LiveActivityIntent {
   public static var description = IntentDescription(
     "Advances the active CALORI workout to the next exercise."
   )
+  public static var openAppWhenRun: Bool = false
+  public static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   public init() {}
 
@@ -88,6 +92,8 @@ public struct StartOrExtendRestIntent: LiveActivityIntent {
   public static var description = IntentDescription(
     "Starts the workout rest timer or adds extra seconds on the Lock Screen."
   )
+  public static var openAppWhenRun: Bool = false
+  public static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   @Parameter(title: "Seconds")
   public var seconds: Int
@@ -116,6 +122,8 @@ public struct SkipRestIntent: LiveActivityIntent {
   public static var description = IntentDescription(
     "Ends the active rest countdown and returns to lifting mode."
   )
+  public static var openAppWhenRun: Bool = false
+  public static var authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
   public init() {}
 

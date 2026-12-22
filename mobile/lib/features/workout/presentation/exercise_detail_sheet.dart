@@ -38,6 +38,7 @@ class ExerciseDetailSheet extends StatelessWidget {
       ExerciseCategory.isolation => isTr ? 'İzolasyon' : 'Isolation',
       ExerciseCategory.bodyweight => isTr ? 'Vücut Ağırlığı' : 'Bodyweight',
       ExerciseCategory.coreStability => isTr ? 'Core Stabilite' : 'Core Stability',
+      ExerciseCategory.cardio => isTr ? 'Kardiyo' : 'Cardio',
     };
 
     return SafeArea(

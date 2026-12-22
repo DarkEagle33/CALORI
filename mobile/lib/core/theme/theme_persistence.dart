@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -129,3 +130,46 @@ final selectedThemePaletteProvider =
   unawaited(controller.restoreSavedPalette());
   return controller;
 });
+
+/// Controller managing and persisting Light / Obsidian Dark / System [ThemeMode].
+class ThemeModeController extends StateNotifier<ThemeMode> {
+  ThemeModeController() : super(ThemeMode.system) {
+    unawaited(_restore());
+  }
+
+  static const String storageKey = 'calori.selected_theme_mode';
+  bool _hasExplicitSelection = false;
+
+  Future<void> _restore() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(storageKey);
+      if (_hasExplicitSelection || !mounted || raw == null) return;
+      state = switch (raw) {
+        'dark' => ThemeMode.dark,
+        'light' => ThemeMode.light,
+        _ => ThemeMode.system,
+      };
+    } catch (_) {}
+  }
+
+  Future<void> selectThemeMode(ThemeMode mode) async {
+    _hasExplicitSelection = true;
+    state = mode;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = switch (mode) {
+        ThemeMode.dark => 'dark',
+        ThemeMode.light => 'light',
+        ThemeMode.system => 'system',
+      };
+      await prefs.setString(storageKey, raw);
+    } catch (_) {}
+  }
+}
+
+/// Active Light / Obsidian Dark / System mode provider (defaults to System).
+final selectedThemeModeProvider =
+    StateNotifierProvider<ThemeModeController, ThemeMode>(
+  (ref) => ThemeModeController(),
+);

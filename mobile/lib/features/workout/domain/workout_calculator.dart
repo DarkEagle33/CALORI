@@ -55,8 +55,12 @@ abstract final class WorkoutCalculator {
   }
 
   static bool isValidSet(WorkoutSet workoutSet) {
+    final hasDuration =
+        workoutSet.durationSeconds != null && workoutSet.durationSeconds! > 0;
+    final repsOrDurationValid =
+        isValidReps(workoutSet.reps) || (hasDuration && workoutSet.reps >= 0);
     return isValidWeightKg(workoutSet.weightKg) &&
-        isValidReps(workoutSet.reps) &&
+        repsOrDurationValid &&
         isValidRpe(workoutSet.rpe);
   }
 
@@ -64,12 +68,12 @@ abstract final class WorkoutCalculator {
     return workoutSet.isCompleted && isValidSet(workoutSet);
   }
 
-  /// Calculates lifted volume (`weightKg * reps`) for a single set if completed and valid.
+  /// Calculates lifted volume (`effectiveTotalWeightKg * reps`) for a single set if completed and valid.
   static double calculateSetVolumeKg(WorkoutSet workoutSet) {
     if (!isCompletedAndValidSet(workoutSet)) {
       return 0.0;
     }
-    return roundMetric(workoutSet.weightKg * workoutSet.reps);
+    return roundMetric(workoutSet.effectiveTotalWeightKg * workoutSet.reps);
   }
 
   /// Calculates estimated 1RM using Epley formula (`weight * (1 + reps / 30)`).

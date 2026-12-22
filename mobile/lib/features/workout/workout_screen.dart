@@ -86,12 +86,17 @@ class WorkoutScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _openCustomProgramBuilder(BuildContext context) async {
+  Future<void> _openCustomProgramBuilder(
+    BuildContext context, {
+    WorkoutProgram? existingProgram,
+  }) async {
     await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => const CustomProgramBuilderSheet(),
+      builder: (_) => CustomProgramBuilderSheet(
+        existingProgram: existingProgram,
+      ),
     );
   }
 
@@ -389,7 +394,22 @@ class WorkoutScreen extends ConsumerWidget {
                                 ),
                               ),
                             ),
-                            if (prog.isCustom)
+                            if (prog.isCustom) ...[
+                              InkWell(
+                                key: ValueKey('edit_custom_program_${prog.id}'),
+                                onTap: () => _openCustomProgramBuilder(
+                                  context,
+                                  existingProgram: prog,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                    color: colorScheme.primary,
+                                  ),
+                                ),
+                              ),
                               InkWell(
                                 onTap: () => programsController
                                     .deleteCustomProgram(prog.id),
@@ -398,8 +418,8 @@ class WorkoutScreen extends ConsumerWidget {
                                   size: 16,
                                   color: colorScheme.error,
                                 ),
-                              )
-                            else if (isSelected)
+                              ),
+                            ] else if (isSelected)
                               Icon(
                                 Icons.check_circle_rounded,
                                 size: 16,

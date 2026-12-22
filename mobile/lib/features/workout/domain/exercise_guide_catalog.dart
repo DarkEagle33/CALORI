@@ -700,6 +700,820 @@ abstract final class ExerciseGuideCatalog {
           'Kalçayı geriye kır ve patlayıcı biçimde öne iterek kettlebelli kol gücü değil kalça gücüyle savur.',
       isDevelopmentMockData: false,
     ),
+
+    // ==================== V2 EXPANDED CHEST (GÖĞÜS) ====================
+    Exercise(
+      id: 'ex_decline_barbell_bench_press',
+      nameEn: 'Decline Barbell Bench Press',
+      nameTr: 'Decline Barbell Bench Press (Alt Göğüs)',
+      muscleGroups: [MuscleGroup.chest, MuscleGroup.triceps, MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Secure legs on decline bench, lower barbell to lower chest with tucked elbows, and press cleanly.',
+      instructionsTr:
+          'Ayakları decline sehpaya sabitle, barı alt göğüs hizasına kontrollü indir ve yukarı it.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_decline_db_bench_press',
+      nameEn: 'Decline Dumbbell Bench Press',
+      nameTr: 'Decline Dambıl Bench Press (Alt Göğüs)',
+      muscleGroups: [MuscleGroup.chest, MuscleGroup.triceps, MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Lie on decline bench, lower dumbbells beside lower chest, and press upward in a controlled arc.',
+      instructionsTr:
+          'Decline sehpaya uzan, dambılları alt göğüs yanına indirip kontrollü şekilde yukarı it.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_machine_chest_press',
+      nameEn: 'Machine Chest Press',
+      nameTr: 'Makine Göğüs Pres (Chest Press)',
+      muscleGroups: [MuscleGroup.chest, MuscleGroup.triceps, MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.machine,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Adjust seat so handles align with mid-chest, keep shoulders pinned back, and press smoothly.',
+      instructionsTr:
+          'Koltuğu tutamaklar göğüs ortasına gelecek şekilde ayarla, omuzları geride tutarak ileri it.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_incline_db_fly',
+      nameEn: 'Incline Dumbbell Fly',
+      nameTr: 'Eğimli Dambıl Fly (Üst Göğüs Açış)',
+      muscleGroups: [MuscleGroup.chest, MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Set bench to 30°, keep elbows slightly bent, open arms wide for a chest stretch, and hug back up.',
+      instructionsTr:
+          'Sehpayı 30° ayarla, dirsekleri hafif bükülü tutup kolları yanlara aç ve üst göğsü sıkarak kapat.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_landmine_press',
+      nameEn: 'Landmine Press',
+      nameTr: 'Landmine Press (Üst Göğüs & Omuz)',
+      muscleGroups: [MuscleGroup.chest, MuscleGroup.shoulders, MuscleGroup.triceps, MuscleGroup.core],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Hold the barbell sleeve at chest height with braced core and press upward along the arc.',
+      instructionsTr:
+          'Karın kaslarını sıkı tutarak bar ucunu göğüs hizasından yukarı ve ileri doğru it.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_svend_press',
+      nameEn: 'Svend Press',
+      nameTr: 'Svend Press (Plaka Göğüs Sıkıştırma)',
+      muscleGroups: [MuscleGroup.chest, MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Squeeze weight plates together between palms at chest level and press straight forward.',
+      instructionsTr:
+          'Ağırlık plakasını avuç içleriyle göğüs önünde sıkıştırıp kolları düz ileri uzat.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_weighted_push_up',
+      nameEn: 'Weighted Push-Up',
+      nameTr: 'Ağırlıklı Şınav (Weighted Push-Up)',
+      muscleGroups: [MuscleGroup.chest, MuscleGroup.triceps, MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.weightedBodyweight,
+      instructionsEn:
+          'Wear a weight vest or plate on upper back, maintain a strict plank line, and press cleanly.',
+      instructionsTr:
+          'Sırta ağırlık yeleği veya plaka yerleştirerek düz plank hattında kontrollü şınav çek.',
+      isDevelopmentMockData: false,
+    ),
+
+    // ==================== V2 EXPANDED BACK (SIRT) ====================
+    Exercise(
+      id: 'ex_chest_supported_db_row',
+      nameEn: 'Chest-Supported Dumbbell Row',
+      nameTr: 'Sehpa Destekli Dambıl Row',
+      muscleGroups: [MuscleGroup.back, MuscleGroup.biceps],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Lie chest-down on a 30° incline bench and row dumbbells toward hips while squeezing shoulder blades.',
+      instructionsTr:
+          '30° eğimli sehpaya yüzüstü uzan, bel yükü olmadan dambılları kalçaya doğru çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_pendlay_row',
+      nameEn: 'Pendlay Row',
+      nameTr: 'Pendlay Row (Patlayıcı Yerden Sırt Çekiş)',
+      muscleGroups: [MuscleGroup.back, MuscleGroup.biceps, MuscleGroup.core],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Keep torso parallel to the floor, pull barbell explosively from dead stop to lower chest.',
+      instructionsTr:
+          'Gövdeyi yere paralel tut, her tekrarda barı yerden patlayıcı biçimde alt göğse çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_close_grip_lat_pulldown',
+      nameEn: 'Close-Grip Lat Pulldown',
+      nameTr: 'Dar Tutuş Lat Pulldown (V-Bar)',
+      muscleGroups: [MuscleGroup.back, MuscleGroup.biceps],
+      equipment: ExerciseEquipment.cable,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Use a V-bar or narrow neutral handle, drive elbows down close to torso to target lower lats.',
+      instructionsTr:
+          'V-bar tutamakla dirsekleri gövdeye yakın aşağı çekerek alt kanat kaslarını hedefle.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_meadows_row',
+      nameEn: 'Meadows Row',
+      nameTr: 'Meadows Row (Tek Kol Landmine Çekiş)',
+      muscleGroups: [MuscleGroup.back, MuscleGroup.biceps],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Stand perpendicular to a landmine barbell, brace free elbow on thigh, and row the sleeve high.',
+      instructionsTr:
+          'Landmine bara yan dur, boş dirseğini uyluğa sabitle ve bar ucunu güçlüce geri çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_rack_pull',
+      nameEn: 'Rack Pull',
+      nameTr: 'Rack Pull (Üst Sırt & Trapez Deadlift)',
+      muscleGroups: [MuscleGroup.back, MuscleGroup.glutes, MuscleGroup.core],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Set barbell on safety pins just below knee height, brace core, and drive hips forward to lockout.',
+      instructionsTr:
+          'Barı diz altı seviyesindeki sehpalara koy, sırtı düz tutup kalçayı kilitleyerek kaldır.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_back_extension',
+      nameEn: 'Back Extension (Hyperextension)',
+      nameTr: 'Bel Uzatma (Hyperextension)',
+      muscleGroups: [MuscleGroup.back, MuscleGroup.glutes, MuscleGroup.legs],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.weightedBodyweight,
+      instructionsEn:
+          'Hinge at hips on a 45° Roman chair and extend torso to neutral spine without hyperextending.',
+      instructionsTr:
+          '45° bel sehpasında kalçadan eğil, beli aşırı bükmeden nötr hizaya kadar yüksel.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_inverted_row',
+      nameEn: 'Inverted Row',
+      nameTr: 'Ters Barfiks (Inverted Row)',
+      muscleGroups: [MuscleGroup.back, MuscleGroup.biceps, MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.bodyweight,
+      trackingMode: ExerciseTrackingMode.bodyweight,
+      instructionsEn:
+          'Hang underneath a waist-high bar with straight body and pull chest cleanly up to the bar.',
+      instructionsTr:
+          'Bel hizasındaki barın altına gir, vücudu düz tutarak göğsünü bara doğru çek.',
+      isDevelopmentMockData: false,
+    ),
+
+    // ==================== V2 EXPANDED SHOULDERS (OMUZ) ====================
+    Exercise(
+      id: 'ex_machine_shoulder_press',
+      nameEn: 'Machine Shoulder Press',
+      nameTr: 'Makine Omuz Pres (Shoulder Press)',
+      muscleGroups: [MuscleGroup.shoulders, MuscleGroup.triceps],
+      equipment: ExerciseEquipment.machine,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Keep back firmly against pad, press handles vertically overhead without shrugging traps.',
+      instructionsTr:
+          'Sırtı mindere yasla, omuzları kulaklara kaldırmadan tutamakları dikey olarak yukarı it.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_upright_row',
+      nameEn: 'Upright Row',
+      nameTr: 'Upright Row (Çeneye Çekiş)',
+      muscleGroups: [MuscleGroup.shoulders, MuscleGroup.back],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Use a shoulder-width grip, lead with elbows to chest height, and lower under control.',
+      instructionsTr:
+          'Omuz genişliğinde tut, dirsekleri yanlara ve yukarı yönlendirerek barı üst göğse çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_reverse_pec_deck',
+      nameEn: 'Reverse Pec Deck',
+      nameTr: 'Ters Kelebek (Reverse Pec Deck)',
+      muscleGroups: [MuscleGroup.shoulders, MuscleGroup.back],
+      equipment: ExerciseEquipment.machine,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Face the pad with chest supported, sweep arms backward with soft elbows to isolate rear delts.',
+      instructionsTr:
+          'Göğsünü mindere yasla, dirsekleri hafif bükülü tutarak kolları geriye açıp arka omuzu sık.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_barbell_shrug',
+      nameEn: 'Barbell Shrug',
+      nameTr: 'Barbell Shrug (Halter Trapez)',
+      muscleGroups: [MuscleGroup.shoulders, MuscleGroup.back],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Hold barbell at thighs with straight arms, elevate shoulders straight up toward ears, and pause.',
+      instructionsTr:
+          'Kollar düzken omuzları dikey olarak kulaklara doğru kaldır, üstte 1 sn bekle ve indir.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_db_shrug',
+      nameEn: 'Dumbbell Shrug',
+      nameTr: 'Dambıl Shrug (Dambıl Trapez)',
+      muscleGroups: [MuscleGroup.shoulders, MuscleGroup.back],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Hold dumbbells at your sides, lift shoulders vertically without rolling, and squeeze upper traps.',
+      instructionsTr:
+          'Dambılları yanlarda tut, omuzları döndürmeden dikey yukarı kaldırıp üst trapezi sık.',
+      isDevelopmentMockData: false,
+    ),
+
+    // ==================== V2 EXPANDED BICEPS & FOREARMS ====================
+    Exercise(
+      id: 'ex_concentration_curl',
+      nameEn: 'Concentration Curl',
+      nameTr: 'Konsantrasyon Curl (Tek Kol Biceps)',
+      muscleGroups: [MuscleGroup.biceps],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Brace elbow against inner thigh, curl dumbbell smoothly without shoulder swing, and squeeze peak.',
+      instructionsTr:
+          'Dirseğini iç uyluğa sabitle, omuzdan destek almadan dambılı kaldırıp zirvede biceps kasını sık.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cable_bicep_curl',
+      nameEn: 'Cable Bicep Curl',
+      nameTr: 'Kablo Biceps Curl',
+      muscleGroups: [MuscleGroup.biceps],
+      equipment: ExerciseEquipment.cable,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Keep elbows pinned to sides and curl straight or EZ cable attachment under constant tension.',
+      instructionsTr:
+          'Dirsekleri gövde yanında sabit tutup alt kabloyu kesintisiz gerilimle omuza doğru çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_spider_curl',
+      nameEn: 'Spider Curl',
+      nameTr: 'Spider Curl (Eğimli Sehpa Ön Kol Biceps)',
+      muscleGroups: [MuscleGroup.biceps],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Lie chest-down on an incline bench with arms hanging vertically and curl dumbbells smoothly.',
+      instructionsTr:
+          'Eğimli sehpaya yüzüstü yaslan, kolları yere dik sarkıtarak dambılları sallamadan kaldır.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_reverse_barbell_curl',
+      nameEn: 'Reverse Barbell Curl',
+      nameTr: 'Ters Tutuş Barbell Curl (Ön Kol)',
+      muscleGroups: [MuscleGroup.biceps],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Hold bar with pronated (palms down) grip and curl smoothly to build brachioradialis and forearms.',
+      instructionsTr:
+          'Barı üstten (avuç içi aşağı) tutuşla kavrayıp ön kol ve brakioradyalis için kontrollü kaldır.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_wrist_curl',
+      nameEn: 'Wrist Curl',
+      nameTr: 'Bilek Curl (Ön Kol Güçlendirme)',
+      muscleGroups: [MuscleGroup.biceps],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Rest forearms flat on a bench with wrists hanging over edge and curl weight smoothly upward.',
+      instructionsTr:
+          'Ön kolları sehpaya sabitle, bilekleri kenardan sarkıtıp kontrollü şekilde yukarı kıvır.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_farmers_walk',
+      nameEn: "Farmer's Walk",
+      nameTr: "Çiftçi Yürüyüşü (Farmer's Walk)",
+      muscleGroups: [MuscleGroup.fullBody, MuscleGroup.core, MuscleGroup.biceps],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.timedIsometric,
+      instructionsEn:
+          'Hold heavy dumbbells at your sides with tall posture, brace core, and walk steadily for time.',
+      instructionsTr:
+          'Ağır dambılları yanlarda tut, dik duruş ve sıkı karınla belirlenen süre boyunca yürü.',
+      isDevelopmentMockData: false,
+    ),
+
+    // ==================== V2 EXPANDED TRICEPS ====================
+    Exercise(
+      id: 'ex_db_tricep_kickback',
+      nameEn: 'Dumbbell Tricep Kickback',
+      nameTr: 'Dambıl Triceps Kickback',
+      muscleGroups: [MuscleGroup.triceps],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Hinge forward keeping upper arm parallel to floor, extend forearm back to full lockout.',
+      instructionsTr:
+          'Öne eğilip üst kolu yere paralel sabitle, ön kolu geriye tam kilitleyerek tricepsi sık.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_diamond_push_up',
+      nameEn: 'Diamond Push-Up',
+      nameTr: 'Elmas Şınav (Diamond Push-Up)',
+      muscleGroups: [MuscleGroup.triceps, MuscleGroup.chest, MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.bodyweight,
+      trackingMode: ExerciseTrackingMode.bodyweight,
+      instructionsEn:
+          'Place thumbs and index fingers together beneath chest and perform strict triceps-focused push-ups.',
+      instructionsTr:
+          'Başparmak ve işaret parmaklarını göğüs altında elmas şeklinde birleştirip kontrollü şınav çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_bench_dip',
+      nameEn: 'Bench Dip',
+      nameTr: 'Sehpa Dips (Bench Dip)',
+      muscleGroups: [MuscleGroup.triceps, MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.bodyweight,
+      trackingMode: ExerciseTrackingMode.weightedBodyweight,
+      instructionsEn:
+          'Place hands behind you on a bench, lower hips smoothly until elbows reach 90°, then press up.',
+      instructionsTr:
+          'Ellerini arkadaki sehpaya koy, dirsekler 90° olana kadar kontrollü in ve tricepsle yüksel.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_single_arm_cable_pushdown',
+      nameEn: 'Single-Arm Cable Pushdown',
+      nameTr: 'Tek Kol Kablo Triceps İtiş',
+      muscleGroups: [MuscleGroup.triceps],
+      equipment: ExerciseEquipment.cable,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Grip single cable handle, keep elbow tucked at ribcage, and extend arm fully downward.',
+      instructionsTr:
+          'Tek el tutamağını kavra, dirseği gövdede sabit tutarak kolu aşağı doğru tam aç.',
+      isDevelopmentMockData: false,
+    ),
+
+    // ==================== V2 EXPANDED LEGS & GLUTES ====================
+    Exercise(
+      id: 'ex_front_squat',
+      nameEn: 'Front Squat',
+      nameTr: 'Ön Squat (Front Squat)',
+      muscleGroups: [MuscleGroup.legs, MuscleGroup.glutes, MuscleGroup.core],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Rest barbell across front delts with high elbows, stay upright, squat deep, and drive up.',
+      instructionsTr:
+          'Barı ön omuzlara yerleştir, dirsekleri yüksek ve gövdeyi dik tutarak derin squat yap.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_hack_squat',
+      nameEn: 'Hack Squat',
+      nameTr: 'Hack Squat Makinesi',
+      muscleGroups: [MuscleGroup.legs, MuscleGroup.glutes],
+      equipment: ExerciseEquipment.machine,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Brace back firmly against sled pad, lower deep with knees tracking toes, and drive through feet.',
+      instructionsTr:
+          'Sırtı kızak minderine tam yasla, dizler ayak ucunu takip ederek derine in ve güçlü it.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_seated_leg_curl',
+      nameEn: 'Seated Leg Curl',
+      nameTr: 'Oturarak Arka Bacak (Seated Leg Curl)',
+      muscleGroups: [MuscleGroup.legs],
+      equipment: ExerciseEquipment.machine,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Lock thigh pad snugly over knees and pull ankle roller smoothly underneath the seat.',
+      instructionsTr:
+          'Üst bacak pedini sıkıca sabitle, bilek silindirini koltuğun altına doğru kontrollü çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_sumo_deadlift',
+      nameEn: 'Sumo Deadlift',
+      nameTr: 'Sumo Deadlift (Geniş Duruş)',
+      muscleGroups: [MuscleGroup.legs, MuscleGroup.glutes, MuscleGroup.back, MuscleGroup.core],
+      equipment: ExerciseEquipment.barbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.barbellTotal,
+      instructionsEn:
+          'Take a wide stance with toes angled out, grip inside knees, keep chest tall, and spread the floor.',
+      instructionsTr:
+          'Geniş duruş ve dışa dönük ayaklarla barı dizlerin içinden kavra, göğsü dik tutup kaldır.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_db_step_up',
+      nameEn: 'Dumbbell Step-Up',
+      nameTr: 'Dambıl Step-Up (Kutuya Çıkış)',
+      muscleGroups: [MuscleGroup.legs, MuscleGroup.glutes, MuscleGroup.core],
+      equipment: ExerciseEquipment.dumbbell,
+      category: ExerciseCategory.compound,
+      trackingMode: ExerciseTrackingMode.dumbbellPerHand,
+      instructionsEn:
+          'Plant full foot on knee-high box and drive upward through the lead leg without pushing off back foot.',
+      instructionsTr:
+          'Ayağını kutuya tam bas, arka ayaktan sekmeden öndeki bacak gücüyle yukarı çık.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_seated_calf_raise',
+      nameEn: 'Seated Calf Raise',
+      nameTr: 'Oturarak Baldır Kaldırma (Seated Calf)',
+      muscleGroups: [MuscleGroup.legs],
+      equipment: ExerciseEquipment.machine,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Lower heels fully for a deep soleus stretch, then press up high and pause 1 second at top.',
+      instructionsTr:
+          'Topukları tam aşağı indirip esnet, parmak ucunda yükselerek 1 saniye sık.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_hip_abduction_machine',
+      nameEn: 'Hip Abduction Machine',
+      nameTr: 'Kalça Dışa Açma Makinesi (Abduction)',
+      muscleGroups: [MuscleGroup.glutes, MuscleGroup.legs],
+      equipment: ExerciseEquipment.machine,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Keep torso steady and push outer knee pads apart smoothly to target glute medius.',
+      instructionsTr:
+          'Gövdeyi sabit tut, diz pedlerini dışa doğru kontrollü açarak yan kalçayı sık.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_hip_adduction_machine',
+      nameEn: 'Hip Adduction Machine',
+      nameTr: 'İç Bacak Sıkıştırma Makinesi (Adduction)',
+      muscleGroups: [MuscleGroup.legs],
+      equipment: ExerciseEquipment.machine,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Squeeze inner thigh pads together smoothly and return slowly under control.',
+      instructionsTr:
+          'İç bacak pedlerini kontrollü biçimde birbirine yaklaştırıp yavaşça geri aç.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cable_glute_kickback',
+      nameEn: 'Cable Glute Kickback',
+      nameTr: 'Kablo Kalça Geri İtiş (Glute Kickback)',
+      muscleGroups: [MuscleGroup.glutes, MuscleGroup.legs],
+      equipment: ExerciseEquipment.cable,
+      category: ExerciseCategory.isolation,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Attach ankle strap to low pulley, keep lower back neutral, and drive heel backward squeezing glute.',
+      instructionsTr:
+          'Bilek kayışını alt kabloya tak, beli bükmeden topuğu geriye itip kalçayı sık.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_nordic_hamstring_curl',
+      nameEn: 'Nordic Hamstring Curl',
+      nameTr: 'Nordic Hamstring Curl (Arka Bacak)',
+      muscleGroups: [MuscleGroup.legs, MuscleGroup.glutes],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.bodyweight,
+      trackingMode: ExerciseTrackingMode.bodyweight,
+      instructionsEn:
+          'Anchor ankles firmly, keep hips straight, and lower torso as slowly as possible using hamstrings.',
+      instructionsTr:
+          'Ayak bileklerini sabitle, kalçayı düz tutup arka bacak gücüyle olabildiğince yavaş öne in.',
+      isDevelopmentMockData: false,
+    ),
+
+    // ==================== V2 EXPANDED CORE (KARIN) ====================
+    Exercise(
+      id: 'ex_ab_wheel_rollout',
+      nameEn: 'Ab Wheel Rollout',
+      nameTr: 'Karın Tekerleği (Ab Wheel Rollout)',
+      muscleGroups: [MuscleGroup.core, MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.coreStability,
+      trackingMode: ExerciseTrackingMode.bodyweight,
+      instructionsEn:
+          'Tuck pelvis slightly, roll wheel forward while keeping lower back flat, and pull back with abs.',
+      instructionsTr:
+          'Kalçayı hafif içeri topla, beli çukurlaştırmadan tekerleği ileri sürüp karınla geri çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_russian_twist',
+      nameEn: 'Russian Twist',
+      nameTr: 'Russian Twist (Yan Karın)',
+      muscleGroups: [MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.coreStability,
+      trackingMode: ExerciseTrackingMode.weightedBodyweight,
+      instructionsEn:
+          'Lean back at 45° with braced core and rotate torso smoothly from side to side.',
+      instructionsTr:
+          '45° geriye yaslan, karnı sıkı tutarak gövdeyi kontrollü şekilde sağa ve sola döndür.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_dead_bug',
+      nameEn: 'Dead Bug',
+      nameTr: 'Dead Bug (Derin Core Stabilizasyon)',
+      muscleGroups: [MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.coreStability,
+      trackingMode: ExerciseTrackingMode.bodyweight,
+      instructionsEn:
+          'Press lower back flat into floor and extend opposite arm and leg slowly while exhaling.',
+      instructionsTr:
+          'Belini yere tam yapıştır, nefes vererek ters kol ve bacağı yavaşça uzatıp geri getir.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_bicycle_crunch',
+      nameEn: 'Bicycle Crunch',
+      nameTr: 'Bisiklet Mekik (Bicycle Crunch)',
+      muscleGroups: [MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.coreStability,
+      trackingMode: ExerciseTrackingMode.bodyweight,
+      instructionsEn:
+          'Alternate bringing elbow toward opposite knee in a controlled pedaling rhythm without pulling neck.',
+      instructionsTr:
+          'Boynu çekmeden dirseği çapraz dize doğru kontrollü bisiklet ritmiyle yaklaştır.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_side_plank',
+      nameEn: 'Side Plank',
+      nameTr: 'Yan Plank (Side Plank)',
+      muscleGroups: [MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.coreStability,
+      trackingMode: ExerciseTrackingMode.timedIsometric,
+      instructionsEn:
+          'Stack feet, lift hips into a straight diagonal line on one forearm, and hold steadily.',
+      instructionsTr:
+          'Tek ön kol üzerinde kalçayı düz çizgiye kaldırıp yan karın kaslarını sıkarak bekle.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_pallof_press',
+      nameEn: 'Pallof Press',
+      nameTr: 'Pallof Press (Kablo Anti-Rotasyon Core)',
+      muscleGroups: [MuscleGroup.core],
+      equipment: ExerciseEquipment.cable,
+      category: ExerciseCategory.coreStability,
+      trackingMode: ExerciseTrackingMode.machineOrCable,
+      instructionsEn:
+          'Stand sideways to cable at chest height, press handle straight out, and resist rotational pull.',
+      instructionsTr:
+          'Kabloya yan dur, tutamağı göğüs önünden ileri itip gövdenin dönmesine diren.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_mountain_climbers',
+      nameEn: 'Mountain Climbers',
+      nameTr: 'Dağ Tırmanışı (Mountain Climbers)',
+      muscleGroups: [MuscleGroup.core, MuscleGroup.cardio, MuscleGroup.fullBody],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.coreStability,
+      trackingMode: ExerciseTrackingMode.timedIsometric,
+      instructionsEn:
+          'Hold a high plank and drive knees rapidly and cleanly toward chest while keeping hips level.',
+      instructionsTr:
+          'Yüksek plank pozisyonunda kalçayı sabit tutup dizleri ritmik şekilde göğse çek.',
+      isDevelopmentMockData: false,
+    ),
+
+    // ==================== KARDİYO (DEDICATED CARDIO SECTION) ====================
+    Exercise(
+      id: 'ex_cardio_walking',
+      nameEn: 'Walking (Outdoor / Treadmill)',
+      nameTr: 'Yürüyüş (Açık Hava / Koşu Bandı)',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.legs],
+      equipment: ExerciseEquipment.cardioMachine,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Maintain a brisk, steady pace with upright posture and rhythmic arm swing.',
+      instructionsTr:
+          'Dik duruş ve düzenli kol salınımıyla tempolu ve kesintisiz yürüyüş yap.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_incline_walk',
+      nameEn: 'Incline Treadmill Walk (12-3-30)',
+      nameTr: 'Eğimli Yürüyüş (12-3-30 Koşu Bandı)',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.glutes, MuscleGroup.legs],
+      equipment: ExerciseEquipment.cardioMachine,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Set treadmill incline to 10–12% at 4.5–5 km/h without holding handrails for Zone 2 fat burn.',
+      instructionsTr:
+          'Koşu bandını %10–12 eğim ve 4.5–5 km/s hıza ayarla; tutamaklara tutunmadan tempolu yürü.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_treadmill_run',
+      nameEn: 'Treadmill Running',
+      nameTr: 'Koşu Bandı Koşusu',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.legs],
+      equipment: ExerciseEquipment.cardioMachine,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Use 1% incline to simulate outdoor air resistance and keep a light midfoot stride.',
+      instructionsTr:
+          'Açık hava direncini dengelemek için %1 eğimle ve orta ayak temasıyla akıcı koş.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_outdoor_run',
+      nameEn: 'Outdoor Running',
+      nameTr: 'Açık Hava Koşusu',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.legs, MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Keep shoulders relaxed, cadence steady, and breathe rhythmically throughout your run.',
+      instructionsTr:
+          'Omuzları rahat bırak, adım ritmini ve nefes kontrolünü koruyarak koş.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_stationary_bike',
+      nameEn: 'Stationary Bike / Spinning',
+      nameTr: 'Kondisyon Bisikleti / Spinning',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.legs],
+      equipment: ExerciseEquipment.cardioMachine,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Adjust seat height so knee has a slight bend at bottom of pedal stroke; keep steady cadence.',
+      instructionsTr:
+          'Sele yüksekliğini pedal en alttayken diz hafif bükülü kalacak şekilde ayarla ve sabit kadans tut.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_elliptical',
+      nameEn: 'Elliptical Trainer',
+      nameTr: 'Eliptik Bisiklet',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.fullBody, MuscleGroup.legs],
+      equipment: ExerciseEquipment.cardioMachine,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Push and pull moving handles actively while driving smoothly through the pedals.',
+      instructionsTr:
+          'Eklem dostu tempo için pedalları akıcı çevirirken kol tutamaklarını aktif itip çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_rowing_machine',
+      nameEn: 'Rowing Machine',
+      nameTr: 'Kürek Makinesi (Rowing)',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.back, MuscleGroup.legs, MuscleGroup.core],
+      equipment: ExerciseEquipment.cardioMachine,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Drive powerfully with legs first, then lean slightly back and pull handle to lower ribs.',
+      instructionsTr:
+          'Önce bacaklarla güçlü it, ardından gövdeyi hafif geri alıp tutamağı alt kaburgaya çek.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_stairmaster',
+      nameEn: 'StairMaster',
+      nameTr: 'Merdiven Makinesi (StairMaster)',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.glutes, MuscleGroup.legs],
+      equipment: ExerciseEquipment.cardioMachine,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Climb with full foot steps and upright posture without leaning weight onto the rails.',
+      instructionsTr:
+          'Korkuluklara abanmadan dik duruşla tam ayak basarak merdiven çık.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_jump_rope',
+      nameEn: 'Jump Rope',
+      nameTr: 'İp Atlama (Jump Rope)',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.legs, MuscleGroup.core],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Turn the rope from your wrists, bounce lightly on balls of feet, and keep elbows tucked.',
+      instructionsTr:
+          'İpi bileklerden çevir, dirsekleri gövdeye yakın tutup parmak uçlarında hafif sıçra.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_hiit_sprints',
+      nameEn: 'HIIT Sprint Intervals',
+      nameTr: 'HIIT Sprint İnterval',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.legs, MuscleGroup.fullBody],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Alternate high-intensity 20–30s sprints with 40–60s active recovery walks or jogs.',
+      instructionsTr:
+          '20–30 sn yüksek tempolu sprint ile 40–60 sn aktif dinlenme yürüyüşünü dönüşümlü uygula.',
+      isDevelopmentMockData: false,
+    ),
+    Exercise(
+      id: 'ex_cardio_swimming',
+      nameEn: 'Swimming',
+      nameTr: 'Yüzme',
+      muscleGroups: [MuscleGroup.cardio, MuscleGroup.fullBody, MuscleGroup.back, MuscleGroup.shoulders],
+      equipment: ExerciseEquipment.bodyweight,
+      category: ExerciseCategory.cardio,
+      trackingMode: ExerciseTrackingMode.cardio,
+      instructionsEn:
+          'Maintain long streamlined strokes and bilateral breathing at a steady aerobic rhythm.',
+      instructionsTr:
+          'Uzun ve akıcı kulaçlarla dengeli nefes ritmi tutarak kesintisiz yüz.',
+      isDevelopmentMockData: false,
+    ),
   ];
 
   static final Map<String, ExerciseFormGuide> _guidesById = {

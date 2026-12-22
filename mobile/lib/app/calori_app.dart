@@ -74,12 +74,14 @@ class _CaloriAppState extends ConsumerState<CaloriApp>
     ref.watch(profileSettingsControllerProvider);
     final selectedLocale = ref.watch(appLocaleProvider);
     final selectedPalette = ref.watch(selectedThemePaletteProvider);
+    final selectedThemeMode = ref.watch(selectedThemeModeProvider);
 
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.buildTheme(selectedPalette),
-      themeMode: ThemeMode.light,
+      darkTheme: AppTheme.buildDarkTheme(selectedPalette),
+      themeMode: selectedThemeMode,
       locale: selectedLocale,
       localizationsDelegates: const [
         AppLocalizations.delegate,

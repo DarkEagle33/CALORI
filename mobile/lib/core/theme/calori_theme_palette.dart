@@ -175,7 +175,98 @@ class CaloriPaletteSpec {
     textSecondary: Color(0xFF4F6664),
   );
 
-  static CaloriPaletteSpec of(CaloriThemePalette palette) {
+  static const CaloriPaletteSpec amberWarmDark = CaloriPaletteSpec(
+    palette: CaloriThemePalette.amberWarm,
+    primary: Color(0xFFF28B45),
+    onPrimary: Color(0xFF1A0D04),
+    primaryContainer: Color(0xFF3A1E0C),
+    onPrimaryContainer: Color(0xFFFDEEE0),
+    secondary: Color(0xFFE06324),
+    onSecondary: Color(0xFFFFFFFF),
+    secondaryContainer: Color(0xFF2E1B10),
+    onSecondaryContainer: Color(0xFFF8E8D6),
+    tertiary: Color(0xFF34D399),
+    scaffoldBackground: Color(0xFF0B0A09),
+    cardSurface: Color(0xFF151311),
+    mutedSurface: Color(0xFF1E1B18),
+    borderOutline: Color(0xFF2C2722),
+    textPrimary: Color(0xFFFAF7F2),
+    textSecondary: Color(0xFFB2A89E),
+  );
+
+  static const CaloriPaletteSpec greenNaturalDark = CaloriPaletteSpec(
+    palette: CaloriThemePalette.greenNatural,
+    primary: Color(0xFF34D399),
+    onPrimary: Color(0xFF042617),
+    primaryContainer: Color(0xFF103324),
+    onPrimaryContainer: Color(0xFFD7F0E1),
+    secondary: Color(0xFF10B981),
+    onSecondary: Color(0xFF042617),
+    secondaryContainer: Color(0xFF142A20),
+    onSecondaryContainer: Color(0xFFE0EFE5),
+    tertiary: Color(0xFFF28B45),
+    scaffoldBackground: Color(0xFF0A0D0B),
+    cardSurface: Color(0xFF121814),
+    mutedSurface: Color(0xFF1A231D),
+    borderOutline: Color(0xFF26342B),
+    textPrimary: Color(0xFFF3FAF5),
+    textSecondary: Color(0xFFA2B5A9),
+  );
+
+  static const CaloriPaletteSpec deepBlueDark = CaloriPaletteSpec(
+    palette: CaloriThemePalette.deepBlue,
+    primary: Color(0xFF60A5FA),
+    onPrimary: Color(0xFF071B36),
+    primaryContainer: Color(0xFF122645),
+    onPrimaryContainer: Color(0xFFD8E6FA),
+    secondary: Color(0xFF3B82F6),
+    onSecondary: Color(0xFFFFFFFF),
+    secondaryContainer: Color(0xFF152236),
+    onSecondaryContainer: Color(0xFFE2ECF8),
+    tertiary: Color(0xFFF28B45),
+    scaffoldBackground: Color(0xFF0A0C10),
+    cardSurface: Color(0xFF12161E),
+    mutedSurface: Color(0xFF1A212D),
+    borderOutline: Color(0xFF273142),
+    textPrimary: Color(0xFFF4F7FC),
+    textSecondary: Color(0xFFA3B0C4),
+  );
+
+  static const CaloriPaletteSpec tealTurquoiseDark = CaloriPaletteSpec(
+    palette: CaloriThemePalette.tealTurquoise,
+    primary: Color(0xFF2DD4BF),
+    onPrimary: Color(0xFF042622),
+    primaryContainer: Color(0xFF0F322F),
+    onPrimaryContainer: Color(0xFFD2F1EE),
+    secondary: Color(0xFF14B8A6),
+    onSecondary: Color(0xFF042622),
+    secondaryContainer: Color(0xFF132927),
+    onSecondaryContainer: Color(0xFFDDF3F1),
+    tertiary: Color(0xFFF28B45),
+    scaffoldBackground: Color(0xFF090D0D),
+    cardSurface: Color(0xFF111818),
+    mutedSurface: Color(0xFF192424),
+    borderOutline: Color(0xFF253535),
+    textPrimary: Color(0xFFF2FAFA),
+    textSecondary: Color(0xFFA0B5B4),
+  );
+
+  static CaloriPaletteSpec of(
+    CaloriThemePalette palette, {
+    Brightness brightness = Brightness.light,
+  }) {
+    if (brightness == Brightness.dark) {
+      switch (palette) {
+        case CaloriThemePalette.greenNatural:
+          return greenNaturalDark;
+        case CaloriThemePalette.deepBlue:
+          return deepBlueDark;
+        case CaloriThemePalette.amberWarm:
+          return amberWarmDark;
+        case CaloriThemePalette.tealTurquoise:
+          return tealTurquoiseDark;
+      }
+    }
     switch (palette) {
       case CaloriThemePalette.greenNatural:
         return greenNatural;
@@ -208,17 +299,23 @@ class CaloriThemeTokens extends ThemeExtension<CaloriThemeTokens> {
     required this.kiboPawGold,
   });
 
-  factory CaloriThemeTokens.fromSpec(CaloriPaletteSpec spec) {
+  factory CaloriThemeTokens.fromSpec(
+    CaloriPaletteSpec spec, {
+    Brightness brightness = Brightness.light,
+  }) {
+    final isDark = brightness == Brightness.dark;
     return CaloriThemeTokens(
       palette: spec.palette,
       cardSurface: spec.cardSurface,
       mutedSurface: spec.mutedSurface,
       borderOutline: spec.borderOutline,
-      softShadow: spec.textPrimary.withValues(alpha: 0.045),
+      softShadow: isDark
+          ? Colors.black.withValues(alpha: 0.36)
+          : spec.textPrimary.withValues(alpha: 0.045),
       macroProtein: spec.primary,
       macroCarbs: spec.tertiary,
-      macroFat: const Color(0xFFD4921E),
-      hydrationAccent: const Color(0xFF0284C7),
+      macroFat: isDark ? const Color(0xFFF2B705) : const Color(0xFFD4921E),
+      hydrationAccent: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
       kiboFurOrange: KiboCharacterColors.furOrange,
       kiboOutfitGreen: KiboCharacterColors.outfitForestGreen,
       kiboHeadbandGreen: KiboCharacterColors.headbandGreen,

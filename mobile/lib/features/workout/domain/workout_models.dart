@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'workout_calculator.dart';
 
-/// Nine muscle groups supported by CALORI's exercise catalog.
+/// Ten muscle/training groups supported by CALORI's exercise catalog.
 enum MuscleGroup {
   chest,
   back,
@@ -13,6 +13,7 @@ enum MuscleGroup {
   glutes,
   core,
   fullBody,
+  cardio,
 }
 
 /// Equipment requirements for exercises.
@@ -23,6 +24,7 @@ enum ExerciseEquipment {
   machine,
   kettlebell,
   bodyweight,
+  cardioMachine,
 }
 
 /// Classification category for exercises.
@@ -31,6 +33,33 @@ enum ExerciseCategory {
   isolation,
   bodyweight,
   coreStability,
+  cardio,
+}
+
+/// Biomechanical tracking mode controlling which input controls and hints
+/// are shown for an exercise during program building and active logging.
+enum ExerciseTrackingMode {
+  barbellTotal,
+  dumbbellPerHand,
+  machineOrCable,
+  bodyweight,
+  weightedBodyweight,
+  timedIsometric,
+  cardio,
+}
+
+/// Weight entry interpretation for bilateral dumbbell exercises.
+enum WeightEntryMode {
+  perHand,
+  total,
+}
+
+/// Set classification badge inside a workout exercise.
+enum WorkoutSetType {
+  warmup,
+  normal,
+  dropSet,
+  failure,
 }
 
 /// Immutable domain model representing an exercise in the catalog.
@@ -46,6 +75,7 @@ class Exercise {
     required this.instructionsEn,
     required this.instructionsTr,
     this.imageAssetRef,
+    this.trackingMode,
     this.isDevelopmentMockData = true,
   });
 
@@ -58,7 +88,64 @@ class Exercise {
   final String instructionsEn;
   final String instructionsTr;
   final String? imageAssetRef;
+  final ExerciseTrackingMode? trackingMode;
   final bool isDevelopmentMockData;
+
+  /// Resolves the biomechanical tracking mode either from the explicit field
+  /// or deterministically from category, equipment, and exercise name.
+  ExerciseTrackingMode get resolvedTrackingMode {
+    if (trackingMode != null) return trackingMode!;
+    if (category == ExerciseCategory.cardio ||
+        equipment == ExerciseEquipment.cardioMachine ||
+        muscleGroups.contains(MuscleGroup.cardio)) {
+      return ExerciseTrackingMode.cardio;
+    }
+    final lower = '${id.toLowerCase()} ${nameEn.toLowerCase()} ${nameTr.toLowerCase()}';
+    if (lower.contains('plank') ||
+        lower.contains('dead hang') ||
+        lower.contains('wall sit') ||
+        lower.contains('farmer')) {
+      return ExerciseTrackingMode.timedIsometric;
+    }
+    switch (equipment) {
+      case ExerciseEquipment.dumbbell:
+      case ExerciseEquipment.kettlebell:
+        return ExerciseTrackingMode.dumbbellPerHand;
+      case ExerciseEquipment.barbell:
+        return ExerciseTrackingMode.barbellTotal;
+      case ExerciseEquipment.cable:
+      case ExerciseEquipment.machine:
+        return ExerciseTrackingMode.machineOrCable;
+      case ExerciseEquipment.bodyweight:
+        if (lower.contains('pull_up') ||
+            lower.contains('pull-up') ||
+            lower.contains('chin') ||
+            lower.contains('dip') ||
+            lower.contains('weighted')) {
+          return ExerciseTrackingMode.weightedBodyweight;
+        }
+        return ExerciseTrackingMode.bodyweight;
+      case ExerciseEquipment.cardioMachine:
+        return ExerciseTrackingMode.cardio;
+    }
+  }
+
+  /// Smart default rest duration (seconds) synced to Lock Screen Live Activity.
+  int get defaultRestSeconds {
+    if (resolvedTrackingMode == ExerciseTrackingMode.cardio) return 60;
+    if (category == ExerciseCategory.compound &&
+        equipment == ExerciseEquipment.barbell) {
+      return 150;
+    }
+    if (category == ExerciseCategory.compound) return 90;
+    return 60;
+  }
+
+  /// Whether this exercise is a cardio activity (used for Health deduplication).
+  bool get isCardio =>
+      resolvedTrackingMode == ExerciseTrackingMode.cardio ||
+      category == ExerciseCategory.cardio ||
+      muscleGroups.contains(MuscleGroup.cardio);
 
   String localizedName(String languageCode) {
     return languageCode == 'tr' ? nameTr : nameEn;
@@ -83,6 +170,14 @@ class WorkoutSet {
     this.rpe,
     this.isCompleted = false,
     this.notes,
+    this.setType = WorkoutSetType.normal,
+    this.weightEntryMode,
+    this.durationSeconds,
+    this.distanceKm,
+    this.inclinePercent,
+    this.speedKmh,
+    this.estimatedCaloriesKcal,
+    this.isAssisted = false,
   });
 
   final String id;
@@ -92,6 +187,18 @@ class WorkoutSet {
   final double? rpe;
   final bool isCompleted;
   final String? notes;
+  final WorkoutSetType setType;
+  final WeightEntryMode? weightEntryMode;
+  final int? durationSeconds;
+  final double? distanceKm;
+  final double? inclinePercent;
+  final double? speedKmh;
+  final double? estimatedCaloriesKcal;
+  final bool isAssisted;
+
+  /// Effective total load in kg (doubles per-hand dumbbell weight automatically).
+  double get effectiveTotalWeightKg =>
+      weightEntryMode == WeightEntryMode.perHand ? weightKg * 2.0 : weightKg;
 
   bool get isValid => WorkoutCalculator.isValidSet(this);
 
@@ -110,6 +217,14 @@ class WorkoutSet {
     bool clearRpe = false,
     bool? isCompleted,
     String? notes,
+    WorkoutSetType? setType,
+    WeightEntryMode? weightEntryMode,
+    int? durationSeconds,
+    double? distanceKm,
+    double? inclinePercent,
+    double? speedKmh,
+    double? estimatedCaloriesKcal,
+    bool? isAssisted,
   }) {
     return WorkoutSet(
       id: id ?? this.id,
@@ -119,6 +234,15 @@ class WorkoutSet {
       rpe: clearRpe ? null : (rpe ?? this.rpe),
       isCompleted: isCompleted ?? this.isCompleted,
       notes: notes ?? this.notes,
+      setType: setType ?? this.setType,
+      weightEntryMode: weightEntryMode ?? this.weightEntryMode,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      distanceKm: distanceKm ?? this.distanceKm,
+      inclinePercent: inclinePercent ?? this.inclinePercent,
+      speedKmh: speedKmh ?? this.speedKmh,
+      estimatedCaloriesKcal:
+          estimatedCaloriesKcal ?? this.estimatedCaloriesKcal,
+      isAssisted: isAssisted ?? this.isAssisted,
     );
   }
 }
@@ -132,6 +256,8 @@ class WorkoutExercise {
     required this.sets,
     this.notes,
     this.supersetGroupId,
+    this.restSeconds,
+    this.weightEntryMode,
   });
 
   final String id;
@@ -139,6 +265,16 @@ class WorkoutExercise {
   final List<WorkoutSet> sets;
   final String? notes;
   final String? supersetGroupId;
+  final int? restSeconds;
+  final WeightEntryMode? weightEntryMode;
+
+  int get effectiveRestSeconds => restSeconds ?? exercise.defaultRestSeconds;
+
+  WeightEntryMode get effectiveWeightEntryMode =>
+      weightEntryMode ??
+      (exercise.resolvedTrackingMode == ExerciseTrackingMode.dumbbellPerHand
+          ? WeightEntryMode.perHand
+          : WeightEntryMode.total);
 
   bool get isSuperset =>
       supersetGroupId != null && supersetGroupId!.isNotEmpty;
@@ -159,6 +295,8 @@ class WorkoutExercise {
     String? notes,
     String? supersetGroupId,
     bool clearSupersetGroup = false,
+    int? restSeconds,
+    WeightEntryMode? weightEntryMode,
   }) {
     return WorkoutExercise(
       id: id ?? this.id,
@@ -168,6 +306,8 @@ class WorkoutExercise {
       supersetGroupId: clearSupersetGroup
           ? null
           : (supersetGroupId ?? this.supersetGroupId),
+      restSeconds: restSeconds ?? this.restSeconds,
+      weightEntryMode: weightEntryMode ?? this.weightEntryMode,
     );
   }
 }
@@ -186,6 +326,7 @@ class WorkoutSession {
     required this.exercises,
     required this.isCompleted,
     this.notes,
+    this.healthDeduplicationId,
     this.isDevelopmentMockData = true,
   });
 
@@ -199,7 +340,12 @@ class WorkoutSession {
   final List<WorkoutExercise> exercises;
   final bool isCompleted;
   final String? notes;
+  /// Explicit deduplication key for cardio sessions so Apple CoreMotion / Health
+  /// Connect walking calories are never double-counted with workout cardio logs.
+  final String? healthDeduplicationId;
   final bool isDevelopmentMockData;
+
+  bool get containsCardio => exercises.any((we) => we.exercise.isCardio);
 
   String localizedTitle(String languageCode) {
     return languageCode == 'tr' ? titleTr : titleEn;
@@ -227,6 +373,7 @@ class WorkoutSession {
     List<WorkoutExercise>? exercises,
     bool? isCompleted,
     String? notes,
+    String? healthDeduplicationId,
     bool? isDevelopmentMockData,
   }) {
     return WorkoutSession(
@@ -240,6 +387,8 @@ class WorkoutSession {
       exercises: exercises ?? this.exercises,
       isCompleted: isCompleted ?? this.isCompleted,
       notes: notes ?? this.notes,
+      healthDeduplicationId:
+          healthDeduplicationId ?? this.healthDeduplicationId,
       isDevelopmentMockData:
           isDevelopmentMockData ?? this.isDevelopmentMockData,
     );

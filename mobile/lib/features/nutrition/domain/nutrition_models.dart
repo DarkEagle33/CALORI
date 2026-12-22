@@ -65,6 +65,46 @@ class MacronutrientValues {
       Object.hash(caloriesKcal, proteinGrams, carbsGrams, fatGrams);
 }
 
+/// Supported natural portion units for smart food entry.
+enum FoodPortionUnit {
+  piece,
+  slice,
+  portion,
+  bowl,
+  cup,
+  tablespoon,
+  scoop,
+  gram;
+
+  String localizedLabel(String languageCode) {
+    final isTr = languageCode.toLowerCase().startsWith('tr');
+    return switch (this) {
+      FoodPortionUnit.piece => isTr ? 'Adet' : 'Piece',
+      FoodPortionUnit.slice => isTr ? 'Dilim' : 'Slice',
+      FoodPortionUnit.portion => isTr ? 'Porsiyon' : 'Portion',
+      FoodPortionUnit.bowl => isTr ? 'Kase' : 'Bowl',
+      FoodPortionUnit.cup => isTr ? 'Bardak' : 'Cup',
+      FoodPortionUnit.tablespoon => isTr ? 'Yemek Kaşığı' : 'Tbsp',
+      FoodPortionUnit.scoop => isTr ? 'Ölçek' : 'Scoop',
+      FoodPortionUnit.gram => 'Gram',
+    };
+  }
+
+  String localizedShortSuffix(String languageCode) {
+    final isTr = languageCode.toLowerCase().startsWith('tr');
+    return switch (this) {
+      FoodPortionUnit.piece => isTr ? 'adet' : 'pc',
+      FoodPortionUnit.slice => isTr ? 'dilim' : 'slice',
+      FoodPortionUnit.portion => isTr ? 'porsiyon' : 'srv',
+      FoodPortionUnit.bowl => isTr ? 'kase' : 'bowl',
+      FoodPortionUnit.cup => isTr ? 'bardak' : 'cup',
+      FoodPortionUnit.tablespoon => isTr ? 'yk' : 'tbsp',
+      FoodPortionUnit.scoop => isTr ? 'ölçek' : 'scoop',
+      FoodPortionUnit.gram => 'g',
+    };
+  }
+}
+
 /// Reference serving definition for a food item in metric grams.
 @immutable
 class FoodServing {
@@ -115,16 +155,168 @@ class Food {
   final String category;
   final bool isDevelopmentMockData;
 
-  /// Whether this food defaults to piece-based (`adet`) portion selection
-  /// instead of raw gram entry, converting `pieces * defaultServing.grams`.
-  bool get isPieceBased {
+  /// Resolves the most natural default [FoodPortionUnit] for this food based on
+  /// explicit codes, Turkish/English food names, and default serving labels.
+  FoodPortionUnit get resolvedPortionUnit {
     if (code != null && pieceBasedCodes.contains(code)) {
-      return true;
+      return FoodPortionUnit.piece;
     }
-    final trLower = nameTr.toLowerCase();
-    final enLower = nameEn.toLowerCase();
-    return trLower.contains('(1 adet)') || enLower.contains('(1 piece)');
+    final nameText = '${nameTr.toLowerCase()} ${nameEn.toLowerCase()}';
+    final servingText =
+        '${defaultServing.labelTr.toLowerCase()} ${defaultServing.labelEn.toLowerCase()}';
+    final allText = '$nameText $servingText';
+
+    bool hasWord(String source, String word) =>
+        RegExp('(^|[^a-zçğıöşü])$word([^a-zçğıöşü]|\$)').hasMatch(source);
+
+    // Scoop (Ölçek) — protein powders & supplements
+    if ((nameText.contains('protein') && !hasWord(nameText, 'bar')) ||
+        nameText.contains('whey') ||
+        nameText.contains('kazein') ||
+        nameText.contains('casein') ||
+        allText.contains('ölçek') ||
+        allText.contains('scoop') ||
+        nameText.contains('gainer') ||
+        nameText.contains('kreatin') ||
+        nameText.contains('creatine') ||
+        nameText.contains('kolajen') ||
+        nameText.contains('collagen')) {
+      return FoodPortionUnit.scoop;
+    }
+
+    // Tablespoon (Yemek Kaşığı) — oils, honey, nut butters, spreads
+    if (allText.contains('yemek kaşığı') ||
+        allText.contains('tbsp') ||
+        nameText.contains('zeytinyağı') ||
+        nameText.contains('olive oil') ||
+        nameText.contains('tereyağı') ||
+        nameText.contains('butter') ||
+        nameText.contains('fıstık ezmesi') ||
+        nameText.contains('peanut butter') ||
+        nameText.contains('tahin') ||
+        nameText.contains('tahini') ||
+        hasWord(nameText, 'bal') ||
+        hasWord(nameText, 'honey') ||
+        nameText.contains('reçel') ||
+        nameText.contains('pekmez') ||
+        nameText.contains('mayonez')) {
+      return FoodPortionUnit.tablespoon;
+    }
+
+    // Cup (Bardak) — drinks & dairy beverages
+    if (allText.contains('bardak') ||
+        hasWord(allText, 'cup') ||
+        nameText.contains('ayran') ||
+        hasWord(nameText, 'süt') ||
+        hasWord(nameText, 'milk') ||
+        nameText.contains('kefir') ||
+        nameText.contains('kahve') ||
+        nameText.contains('coffee') ||
+        nameText.contains('latte') ||
+        nameText.contains('cappuccino') ||
+        nameText.contains('meyve suyu') ||
+        nameText.contains('juice') ||
+        nameText.contains('smoothie') ||
+        nameText.contains('shake')) {
+      return FoodPortionUnit.cup;
+    }
+
+    // Bowl (Kase) — soups, yogurt, oatmeal, cereal
+    if (allText.contains('kase') ||
+        hasWord(allText, 'bowl') ||
+        nameText.contains('çorba') ||
+        nameText.contains('soup') ||
+        nameText.contains('yoğurt') ||
+        nameText.contains('yogurt') ||
+        nameText.contains('cacık') ||
+        nameText.contains('yulaf') ||
+        nameText.contains('oatmeal') ||
+        nameText.contains('granola') ||
+        nameText.contains('müsli')) {
+      return FoodPortionUnit.bowl;
+    }
+
+    // Slice (Dilim) — bread, toast, pizza, cake, borek
+    if (allText.contains('dilim') ||
+        allText.contains('slice') ||
+        nameText.contains('ekmek') ||
+        nameText.contains('bread') ||
+        nameText.contains('tost') ||
+        nameText.contains('toast') ||
+        nameText.contains('pizza') ||
+        nameText.contains('pasta') ||
+        hasWord(nameText, 'kek') ||
+        hasWord(nameText, 'cake') ||
+        nameText.contains('börek') ||
+        nameText.contains('karpuz') ||
+        nameText.contains('kavun')) {
+      return FoodPortionUnit.slice;
+    }
+
+    // Piece (Adet) — pide, lahmacun, fruits, eggs, bakery, meatballs, wraps, bars
+    if (allText.contains('(1 adet)') ||
+        allText.contains('(1 piece)') ||
+        allText.contains('adet') ||
+        hasWord(allText, 'piece') ||
+        nameText.contains('pide') ||
+        nameText.contains('lahmacun') ||
+        nameText.contains('yumurta') ||
+        hasWord(nameText, 'egg') ||
+        hasWord(nameText, 'elma') ||
+        hasWord(nameText, 'apple') ||
+        hasWord(nameText, 'muz') ||
+        hasWord(nameText, 'banana') ||
+        nameText.contains('portakal') ||
+        nameText.contains('orange') ||
+        nameText.contains('mandalina') ||
+        nameText.contains('tangerine') ||
+        nameText.contains('armut') ||
+        hasWord(nameText, 'pear') ||
+        nameText.contains('avokado') ||
+        nameText.contains('avocado') ||
+        nameText.contains('şeftali') ||
+        nameText.contains('peach') ||
+        hasWord(nameText, 'kivi') ||
+        hasWord(nameText, 'kiwi') ||
+        nameText.contains('hurma') ||
+        hasWord(nameText, 'date') ||
+        nameText.contains('incir') ||
+        hasWord(nameText, 'fig') ||
+        nameText.contains('simit') ||
+        nameText.contains('poğaça') ||
+        nameText.contains('açma') ||
+        nameText.contains('kruvasan') ||
+        nameText.contains('croissant') ||
+        nameText.contains('köfte') ||
+        nameText.contains('meatball') ||
+        nameText.contains('dürüm') ||
+        hasWord(nameText, 'wrap') ||
+        nameText.contains('burger') ||
+        nameText.contains('sandviç') ||
+        nameText.contains('sandwich') ||
+        hasWord(nameText, 'bar')) {
+      return FoodPortionUnit.piece;
+    }
+
+    // Portion (Porsiyon) — plated restaurant/home meals
+    if (nameText.contains('kebap') ||
+        nameText.contains('döner') ||
+        nameText.contains('iskender') ||
+        nameText.contains('pilav') ||
+        nameText.contains('makarna') ||
+        nameText.contains('mantı') ||
+        nameText.contains('salata') ||
+        nameText.contains('salad')) {
+      return FoodPortionUnit.portion;
+    }
+
+    return FoodPortionUnit.gram;
   }
+
+  /// Whether this food defaults to natural unit-based portion selection
+  /// (`adet`, `dilim`, `porsiyon`, `kase`, `bardak`, `yk`, `ölçek`) instead of
+  /// raw gram entry, converting `quantity * defaultServing.grams`.
+  bool get isPieceBased => resolvedPortionUnit != FoodPortionUnit.gram;
 
   String localizedName(String languageCode) {
     return languageCode == 'tr' ? nameTr : nameEn;

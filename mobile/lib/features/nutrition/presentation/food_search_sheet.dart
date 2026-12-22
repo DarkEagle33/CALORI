@@ -842,144 +842,184 @@ class _FoodSearchSheetState extends ConsumerState<FoodSearchSheet> {
                 ),
                 const SizedBox(height: 10),
                 if (selectedFood.isPieceBased) ...[
-                  Row(
-                    children: [
-                      ChoiceChip(
-                        key: const ValueKey('portion_unit_piece_chip'),
-                        label: Text(languageCode == 'tr' ? 'Adet' : 'Piece'),
-                        selected: _isPieceInputMode,
-                        onSelected: (_) {
-                          if (_isPieceInputMode) return;
-                          final currentGrams = double.tryParse(
-                                _portionController.text
-                                    .trim()
-                                    .replaceAll(',', '.'),
-                              ) ??
-                              selectedFood.defaultServing.grams;
-                          final pieces = (currentGrams /
-                                  selectedFood.defaultServing.grams)
-                              .clamp(0.5, 20.0);
-                          setState(() {
-                            _isPieceInputMode = true;
-                            _pieceCountController.text =
-                                _formatPieceCount(pieces);
-                            _errorText = null;
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        key: const ValueKey('portion_unit_gram_chip'),
-                        label: const Text('Gram'),
-                        selected: !_isPieceInputMode,
-                        onSelected: (_) {
-                          if (!_isPieceInputMode) return;
-                          final grams = _resolveEffectiveGrams(selectedFood) ??
-                              selectedFood.defaultServing.grams;
-                          setState(() {
-                            _isPieceInputMode = false;
-                            _portionController.text = grams.toStringAsFixed(0);
-                            _errorText = null;
-                          });
-                        },
-                      ),
-                    ],
+                  Builder(
+                    builder: (_) {
+                      final unit = selectedFood.resolvedPortionUnit;
+                      final unitLabel = unit.localizedLabel(languageCode);
+                      final unitSuffix =
+                          unit.localizedShortSuffix(languageCode);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              ChoiceChip(
+                                key: const ValueKey('portion_unit_piece_chip'),
+                                label: Text(unitLabel),
+                                selected: _isPieceInputMode,
+                                onSelected: (_) {
+                                  if (_isPieceInputMode) return;
+                                  final currentGrams = double.tryParse(
+                                        _portionController.text
+                                            .trim()
+                                            .replaceAll(',', '.'),
+                                      ) ??
+                                      selectedFood.defaultServing.grams;
+                                  final pieces = (currentGrams /
+                                          selectedFood.defaultServing.grams)
+                                      .clamp(0.5, 20.0);
+                                  setState(() {
+                                    _isPieceInputMode = true;
+                                    _pieceCountController.text =
+                                        _formatPieceCount(pieces);
+                                    _errorText = null;
+                                  });
+                                },
+                              ),
+                              const SizedBox(width: 8),
+                              ChoiceChip(
+                                key: const ValueKey('portion_unit_gram_chip'),
+                                label: const Text('Gram (g)'),
+                                selected: !_isPieceInputMode,
+                                onSelected: (_) {
+                                  if (!_isPieceInputMode) return;
+                                  final grams =
+                                      _resolveEffectiveGrams(selectedFood) ??
+                                          selectedFood.defaultServing.grams;
+                                  setState(() {
+                                    _isPieceInputMode = false;
+                                    _portionController.text =
+                                        grams.toStringAsFixed(0);
+                                    _errorText = null;
+                                  });
+                                },
+                              ),
+                              const Spacer(),
+                              Text(
+                                '1 $unitSuffix ≈ ${selectedFood.defaultServing.grams.toStringAsFixed(0)} g',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                 ],
                 if (_isPieceInputMode && selectedFood.isPieceBased) ...[
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final presetPieces in const <double>[
-                        0.5,
-                        1,
-                        1.5,
-                        2,
-                        3,
-                      ])
-                        ActionChip(
-                          key: ValueKey(
-                            'piece_preset_${_formatPieceCount(presetPieces)}',
+                  Builder(
+                    builder: (_) {
+                      final unit = selectedFood.resolvedPortionUnit;
+                      final unitLabel = unit.localizedLabel(languageCode);
+                      final unitSuffix =
+                          unit.localizedShortSuffix(languageCode);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final presetPieces in const <double>[
+                                0.5,
+                                1,
+                                1.5,
+                                2,
+                                3,
+                              ])
+                                ActionChip(
+                                  key: ValueKey(
+                                    'piece_preset_${_formatPieceCount(presetPieces)}',
+                                  ),
+                                  label: Text(
+                                    '${_formatPieceCount(presetPieces)} $unitLabel',
+                                  ),
+                                  onPressed: () =>
+                                      _setPieceCount(presetPieces, selectedFood),
+                                ),
+                            ],
                           ),
-                          label: Text(
-                            '${_formatPieceCount(presetPieces)} '
-                            '${languageCode == 'tr' ? 'Adet' : 'Piece'}',
+                          const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              IconButton.filledTonal(
+                                key: const ValueKey(
+                                    'food_piece_decrement_button'),
+                                tooltip:
+                                    languageCode == 'tr' ? 'Azalt' : 'Decrease',
+                                onPressed: () {
+                                  final current = double.tryParse(
+                                        _pieceCountController.text
+                                            .trim()
+                                            .replaceAll(',', '.'),
+                                      ) ??
+                                      1.0;
+                                  _setPieceCount(current - 0.5, selectedFood);
+                                },
+                                icon: const Icon(Icons.remove_rounded),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  key: const ValueKey(
+                                      'food_portion_pieces_input'),
+                                  controller: _pieceCountController,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  onChanged: (value) {
+                                    final pieces = double.tryParse(
+                                      value.trim().replaceAll(',', '.'),
+                                    );
+                                    setState(() {
+                                      if (pieces != null && pieces > 0) {
+                                        _portionController.text = (pieces *
+                                                selectedFood
+                                                    .defaultServing.grams)
+                                            .toStringAsFixed(0);
+                                      }
+                                      _errorText = null;
+                                    });
+                                  },
+                                  decoration: InputDecoration(
+                                    labelText: unitLabel,
+                                    suffixText: unitSuffix,
+                                    helperText:
+                                        '≈ ${parsedGrams.toStringAsFixed(0)} g',
+                                    errorText: _errorText,
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton.filledTonal(
+                                key: const ValueKey(
+                                    'food_piece_increment_button'),
+                                tooltip:
+                                    languageCode == 'tr' ? 'Artır' : 'Increase',
+                                onPressed: () {
+                                  final current = double.tryParse(
+                                        _pieceCountController.text
+                                            .trim()
+                                            .replaceAll(',', '.'),
+                                      ) ??
+                                      1.0;
+                                  _setPieceCount(current + 0.5, selectedFood);
+                                },
+                                icon: const Icon(Icons.add_rounded),
+                              ),
+                            ],
                           ),
-                          onPressed: () =>
-                              _setPieceCount(presetPieces, selectedFood),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      IconButton.filledTonal(
-                        key: const ValueKey('food_piece_decrement_button'),
-                        tooltip: languageCode == 'tr' ? 'Azalt' : 'Decrease',
-                        onPressed: () {
-                          final current = double.tryParse(
-                                _pieceCountController.text
-                                    .trim()
-                                    .replaceAll(',', '.'),
-                              ) ??
-                              1.0;
-                          _setPieceCount(current - 0.5, selectedFood);
-                        },
-                        icon: const Icon(Icons.remove_rounded),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('food_portion_pieces_input'),
-                          controller: _pieceCountController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          textAlign: TextAlign.center,
-                          onChanged: (value) {
-                            final pieces = double.tryParse(
-                              value.trim().replaceAll(',', '.'),
-                            );
-                            setState(() {
-                              if (pieces != null && pieces > 0) {
-                                _portionController.text = (pieces *
-                                        selectedFood.defaultServing.grams)
-                                    .toStringAsFixed(0);
-                              }
-                              _errorText = null;
-                            });
-                          },
-                          decoration: InputDecoration(
-                            labelText:
-                                languageCode == 'tr' ? 'Adet' : 'Pieces',
-                            suffixText:
-                                languageCode == 'tr' ? 'adet' : 'pc',
-                            helperText:
-                                '≈ ${parsedGrams.toStringAsFixed(0)} g',
-                            errorText: _errorText,
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
-                        key: const ValueKey('food_piece_increment_button'),
-                        tooltip: languageCode == 'tr' ? 'Artır' : 'Increase',
-                        onPressed: () {
-                          final current = double.tryParse(
-                                _pieceCountController.text
-                                    .trim()
-                                    .replaceAll(',', '.'),
-                              ) ??
-                              1.0;
-                          _setPieceCount(current + 0.5, selectedFood);
-                        },
-                        icon: const Icon(Icons.add_rounded),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                 ] else ...[
                   Wrap(
@@ -1228,6 +1268,29 @@ class _EditMealItemSheetState extends ConsumerState<EditMealItemSheet> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (widget.item.food.isPieceBased) ...[
+                Row(
+                  children: [
+                    ChoiceChip(
+                      label: Text(
+                        widget.item.food.resolvedPortionUnit
+                            .localizedLabel(languageCode),
+                      ),
+                      selected: _isPieceInputMode,
+                      onSelected: (_) =>
+                          setState(() => _isPieceInputMode = true),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('Gram (g)'),
+                      selected: !_isPieceInputMode,
+                      onSelected: (_) =>
+                          setState(() => _isPieceInputMode = false),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
               if (widget.item.food.isPieceBased && _isPieceInputMode)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1262,8 +1325,10 @@ class _EditMealItemSheetState extends ConsumerState<EditMealItemSheet> {
                         textAlign: TextAlign.center,
                         onChanged: (_) => setState(() => _errorText = null),
                         decoration: InputDecoration(
-                          labelText: languageCode == 'tr' ? 'Adet' : 'Pieces',
-                          suffixText: languageCode == 'tr' ? 'adet' : 'pc',
+                          labelText: widget.item.food.resolvedPortionUnit
+                              .localizedLabel(languageCode),
+                          suffixText: widget.item.food.resolvedPortionUnit
+                              .localizedShortSuffix(languageCode),
                           helperText: '≈ ${parsedGrams.toStringAsFixed(0)} g',
                           errorText: _errorText,
                           isDense: true,

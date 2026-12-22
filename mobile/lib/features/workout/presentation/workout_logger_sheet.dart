@@ -121,16 +121,93 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
 
   Future<void> _openSetEditorDialog(
     BuildContext context, {
-    required String workoutExerciseId,
+    required WorkoutExercise workoutExercise,
     WorkoutSet? existingSet,
   }) async {
     await showDialog<void>(
       context: context,
       builder: (_) => _WorkoutSetEditorDialog(
-        workoutExerciseId: workoutExerciseId,
+        workoutExercise: workoutExercise,
         existingSet: existingSet,
       ),
     );
+  }
+
+  String _formatBarbellPlates(double totalWeightKg, {double barKg = 20.0}) {
+    if (totalWeightKg <= barKg) return '';
+    var perSide = (totalWeightKg - barKg) / 2.0;
+    const plates = [25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25];
+    final chosen = <String>[];
+    for (final p in plates) {
+      while (perSide + 0.001 >= p) {
+        chosen.add(p % 1 == 0 ? p.toInt().toString() : p.toString());
+        perSide -= p;
+      }
+    }
+    if (chosen.isEmpty) return '';
+    return '${barKg.toInt()} bar + 2×(${chosen.join('+')})';
+  }
+
+  String _setTypeBadgeLabel(WorkoutSetType type, bool isTr) {
+    return switch (type) {
+      WorkoutSetType.warmup => 'W',
+      WorkoutSetType.normal => '',
+      WorkoutSetType.dropSet => 'D',
+      WorkoutSetType.failure => 'F',
+    };
+  }
+
+  String _formatSetSummary({
+    required AppLocalizations l10n,
+    required WorkoutExercise workoutExercise,
+    required WorkoutSet setItem,
+    required bool isTr,
+  }) {
+    final mode = workoutExercise.exercise.resolvedTrackingMode;
+    final badge = _setTypeBadgeLabel(setItem.setType, isTr);
+    final prefix = badge.isNotEmpty
+        ? '[$badge] ${l10n.workoutSetHeader} ${setItem.setNumber}: '
+        : '${l10n.workoutSetHeader} ${setItem.setNumber}: ';
+
+    if (mode == ExerciseTrackingMode.cardio) {
+      final mins = ((setItem.durationSeconds ?? 1800) / 60).round();
+      final parts = <String>[
+        '$mins ${isTr ? 'dk' : 'min'}',
+        if (setItem.distanceKm != null && setItem.distanceKm! > 0)
+          '${setItem.distanceKm!.toStringAsFixed(1)} km',
+        if (setItem.inclinePercent != null && setItem.inclinePercent! > 0)
+          '%${setItem.inclinePercent!.toStringAsFixed(0)} ${isTr ? 'eğim' : 'incl'}',
+        if (setItem.speedKmh != null && setItem.speedKmh! > 0)
+          '${setItem.speedKmh!.toStringAsFixed(1)} km/s',
+        if (setItem.estimatedCaloriesKcal != null &&
+            setItem.estimatedCaloriesKcal! > 0)
+          '~${setItem.estimatedCaloriesKcal!.toStringAsFixed(0)} kcal',
+      ];
+      return '$prefix${parts.join(' • ')}';
+    }
+
+    if (mode == ExerciseTrackingMode.timedIsometric) {
+      final secs = setItem.durationSeconds ?? 45;
+      final extraWeight = setItem.weightKg > 0
+          ? ' • +${setItem.weightKg.toStringAsFixed(1)} kg'
+          : '';
+      return '$prefix$secs ${isTr ? 'sn' : 's'}$extraWeight';
+    }
+
+    final isPerHand = setItem.weightEntryMode == WeightEntryMode.perHand;
+    final weightLabel = setItem.isAssisted && setItem.weightKg > 0
+        ? '-${setItem.weightKg.toStringAsFixed(1)} kg (${isTr ? 'Yardım' : 'Assist'})'
+        : (isPerHand
+            ? '${setItem.weightKg.toStringAsFixed(1)} kg/${isTr ? 'el' : 'hand'}'
+            : '${setItem.weightKg.toStringAsFixed(1)} kg');
+
+    final perHandTotalHint = isPerHand && setItem.weightKg > 0
+        ? ' (${isTr ? 'Toplam' : 'Total'}: ${(setItem.weightKg * 2).toStringAsFixed(1)} kg)'
+        : '';
+
+    return '$prefix$weightLabel × ${setItem.reps}$perHandTotalHint'
+        '${setItem.rpe != null ? ' • RPE ${setItem.rpe!.toStringAsFixed(1)}' : ''}'
+        '${setItem.isCompleted ? ' • ${setItem.volumeKg.toStringAsFixed(1)} kg vol' : ''}';
   }
 
   Future<void> _finishSession() async {
@@ -568,6 +645,77 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
                                 ),
                               ),
                             const SizedBox(height: 6),
+                            // Per-Exercise Rest Timer + Dumbbell Per-Hand / Total Toggle
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.timer_outlined,
+                                    size: 14,
+                                    color: colorScheme.primary,
+                                  ),
+                                  for (final sec in [45, 60, 90, 120, 180])
+                                    ChoiceChip(
+                                      visualDensity: const VisualDensity(
+                                        horizontal: -3,
+                                        vertical: -3,
+                                      ),
+                                      label: Text(
+                                        '${sec}s',
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                      selected:
+                                          workoutExercise.effectiveRestSeconds ==
+                                              sec,
+                                      onSelected: (_) =>
+                                          controller.setExerciseRestSeconds(
+                                        workoutExerciseId: workoutExercise.id,
+                                        restSeconds: sec,
+                                      ),
+                                    ),
+                                  if (workoutExercise
+                                          .exercise.resolvedTrackingMode ==
+                                      ExerciseTrackingMode.dumbbellPerHand)
+                                    ActionChip(
+                                      visualDensity: const VisualDensity(
+                                        horizontal: -3,
+                                        vertical: -3,
+                                      ),
+                                      avatar: const Icon(
+                                        Icons.swap_horiz_rounded,
+                                        size: 14,
+                                      ),
+                                      label: Text(
+                                        workoutExercise
+                                                    .effectiveWeightEntryMode ==
+                                                WeightEntryMode.perHand
+                                            ? (languageCode == 'tr'
+                                                ? 'Tek El (kg/el)'
+                                                : 'Per Hand')
+                                            : (languageCode == 'tr'
+                                                ? 'Toplam (2×)'
+                                                : 'Total (2×)'),
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                      onPressed: () {
+                                        final nextMode = workoutExercise
+                                                    .effectiveWeightEntryMode ==
+                                                WeightEntryMode.perHand
+                                            ? WeightEntryMode.total
+                                            : WeightEntryMode.perHand;
+                                        controller.setExerciseWeightEntryMode(
+                                          workoutExerciseId: workoutExercise.id,
+                                          mode: nextMode,
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ),
                             // Progressive Overload Coaching Banner
                             Container(
                               width: double.infinity,
@@ -655,7 +803,10 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
                                               setId: setItem.id,
                                             );
                                             if (!wasCompleted) {
-                                              _startRestTimer();
+                                              _startRestTimer(
+                                                workoutExercise
+                                                    .effectiveRestSeconds,
+                                              );
                                             }
                                           },
                                           icon: Icon(
@@ -674,10 +825,13 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                '${l10n.workoutSetHeader} ${setItem.setNumber}: '
-                                                '${setItem.weightKg.toStringAsFixed(1)} kg × ${setItem.reps}'
-                                                '${setItem.rpe != null ? ' • RPE ${setItem.rpe!.toStringAsFixed(1)}' : ''}'
-                                                '${setItem.isCompleted ? ' • ${setItem.volumeKg.toStringAsFixed(1)} kg vol' : ''}',
+                                                _formatSetSummary(
+                                                  l10n: l10n,
+                                                  workoutExercise:
+                                                      workoutExercise,
+                                                  setItem: setItem,
+                                                  isTr: languageCode == 'tr',
+                                                ),
                                                 style: theme.textTheme.bodySmall
                                                     ?.copyWith(
                                                   fontWeight:
@@ -686,6 +840,34 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
                                                           : FontWeight.w600,
                                                 ),
                                               ),
+                                              if (workoutExercise.exercise
+                                                          .resolvedTrackingMode ==
+                                                      ExerciseTrackingMode
+                                                          .barbellTotal &&
+                                                  setItem.weightKg > 20) ...[
+                                                Builder(
+                                                  builder: (_) {
+                                                    final breakdown =
+                                                        _formatBarbellPlates(
+                                                      setItem.weightKg,
+                                                    );
+                                                    if (breakdown.isEmpty) {
+                                                      return const SizedBox
+                                                          .shrink();
+                                                    }
+                                                    return Text(
+                                                      '🏋️ $breakdown',
+                                                      style: theme.textTheme
+                                                          .labelSmall
+                                                          ?.copyWith(
+                                                        color: colorScheme
+                                                            .primary,
+                                                        fontSize: 10.5,
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                              ],
                                               if (prevSet != null)
                                                 Text(
                                                   '${languageCode == 'tr' ? 'Önceki' : 'Prev'}: '
@@ -709,8 +891,7 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
                                           visualDensity: VisualDensity.compact,
                                           onPressed: () => _openSetEditorDialog(
                                             context,
-                                            workoutExerciseId:
-                                                workoutExercise.id,
+                                            workoutExercise: workoutExercise,
                                             existingSet: setItem,
                                           ),
                                           icon: const Icon(
@@ -749,7 +930,7 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
                                 ),
                                 onPressed: () => _openSetEditorDialog(
                                   context,
-                                  workoutExerciseId: workoutExercise.id,
+                                  workoutExercise: workoutExercise,
                                 ),
                                 icon: const Icon(Icons.add_rounded, size: 16),
                                 label: Text(l10n.workoutAddSetAction),
@@ -797,11 +978,11 @@ class _WorkoutLoggerSheetState extends ConsumerState<WorkoutLoggerSheet> {
 
 class _WorkoutSetEditorDialog extends ConsumerStatefulWidget {
   const _WorkoutSetEditorDialog({
-    required this.workoutExerciseId,
+    required this.workoutExercise,
     this.existingSet,
   });
 
-  final String workoutExerciseId;
+  final WorkoutExercise workoutExercise;
   final WorkoutSet? existingSet;
 
   @override
@@ -815,22 +996,69 @@ class _WorkoutSetEditorDialogState
   late final TextEditingController _repsController;
   late final TextEditingController _rpeController;
   late final TextEditingController _notesController;
+  late final TextEditingController _durationController;
+  late final TextEditingController _distanceController;
+  late final TextEditingController _inclineController;
+  late final TextEditingController _speedController;
+  late final TextEditingController _caloriesController;
+  late WorkoutSetType _setType;
+  late WeightEntryMode _weightEntryMode;
+  late bool _isAssisted;
+  double _barPresetKg = 20.0;
   String? _errorText;
+
+  ExerciseTrackingMode get _mode =>
+      widget.workoutExercise.exercise.resolvedTrackingMode;
 
   @override
   void initState() {
     super.initState();
     final s = widget.existingSet;
+    _setType = s?.setType ?? WorkoutSetType.normal;
+    _weightEntryMode =
+        s?.weightEntryMode ?? widget.workoutExercise.effectiveWeightEntryMode;
+    _isAssisted = s?.isAssisted ?? false;
+
+    final defaultWeight = s?.weightKg ??
+        (_mode == ExerciseTrackingMode.bodyweight ||
+                _mode == ExerciseTrackingMode.timedIsometric ||
+                _mode == ExerciseTrackingMode.cardio
+            ? 0.0
+            : (_mode == ExerciseTrackingMode.dumbbellPerHand ? 12.0 : 30.0));
     _weightController = TextEditingController(
-      text: (s?.weightKg ?? 30.0).toStringAsFixed(0),
+      text: defaultWeight.toStringAsFixed(defaultWeight % 1 == 0 ? 0 : 1),
     );
     _repsController = TextEditingController(
-      text: (s?.reps ?? 10).toString(),
+      text: (s?.reps ?? (_mode == ExerciseTrackingMode.cardio ? 1 : 10))
+          .toString(),
     );
     _rpeController = TextEditingController(
-      text: s?.rpe != null ? s!.rpe!.toStringAsFixed(1) : '8.0',
+      text: s?.rpe != null
+          ? s!.rpe!.toStringAsFixed(1)
+          : (_mode == ExerciseTrackingMode.cardio ? '' : '8.0'),
     );
     _notesController = TextEditingController(text: s?.notes ?? '');
+    _durationController = TextEditingController(
+      text: _mode == ExerciseTrackingMode.cardio
+          ? (((s?.durationSeconds ?? 1800) / 60).round()).toString()
+          : (s?.durationSeconds ?? 45).toString(),
+    );
+    _distanceController = TextEditingController(
+      text: s?.distanceKm != null ? s!.distanceKm!.toStringAsFixed(1) : '',
+    );
+    _inclineController = TextEditingController(
+      text: s?.inclinePercent != null
+          ? s!.inclinePercent!.toStringAsFixed(0)
+          : '',
+    );
+    _speedController = TextEditingController(
+      text: s?.speedKmh != null ? s!.speedKmh!.toStringAsFixed(1) : '',
+    );
+    _caloriesController = TextEditingController(
+      text: s?.estimatedCaloriesKcal != null
+          ? s!.estimatedCaloriesKcal!.toStringAsFixed(0)
+          : '',
+    );
   }
 
   @override
@@ -839,16 +1067,43 @@ class _WorkoutSetEditorDialogState
     _repsController.dispose();
     _rpeController.dispose();
     _notesController.dispose();
+    _durationController.dispose();
+    _distanceController.dispose();
+    _inclineController.dispose();
+    _speedController.dispose();
+    _caloriesController.dispose();
     super.dispose();
   }
 
   void _submit(AppLocalizations l10n) {
-    final weight = double.tryParse(
-      _weightController.text.trim().replaceAll(',', '.'),
-    );
-    final reps = int.tryParse(_repsController.text.trim());
+    final isCardio = _mode == ExerciseTrackingMode.cardio;
+    final isTimed = _mode == ExerciseTrackingMode.timedIsometric;
+
+    final weight = isCardio
+        ? 0.0
+        : double.tryParse(_weightController.text.trim().replaceAll(',', '.'));
+    final reps = isCardio || isTimed
+        ? 1
+        : int.tryParse(_repsController.text.trim());
     final rpeText = _rpeController.text.trim().replaceAll(',', '.');
     final rpe = rpeText.isEmpty ? null : double.tryParse(rpeText);
+
+    int? durationSeconds;
+    if (isCardio) {
+      final mins = int.tryParse(_durationController.text.trim());
+      if (mins == null || mins <= 0 || mins > 600) {
+        setState(() => _errorText = l10n.workoutErrorInvalidSetValues);
+        return;
+      }
+      durationSeconds = mins * 60;
+    } else if (isTimed) {
+      final secs = int.tryParse(_durationController.text.trim());
+      if (secs == null || secs <= 0 || secs > 3600) {
+        setState(() => _errorText = l10n.workoutErrorInvalidSetValues);
+        return;
+      }
+      durationSeconds = secs;
+    }
 
     if (!WorkoutCalculator.isValidWeightKg(weight) ||
         !WorkoutCalculator.isValidReps(reps) ||
@@ -859,6 +1114,12 @@ class _WorkoutSetEditorDialogState
       return;
     }
 
+    double? parseOpt(TextEditingController c) {
+      final t = c.text.trim().replaceAll(',', '.');
+      if (t.isEmpty) return null;
+      return double.tryParse(t);
+    }
+
     final controller = ref.read(workoutControllerProvider.notifier);
     final notes = _notesController.text.trim().isEmpty
         ? null
@@ -867,20 +1128,36 @@ class _WorkoutSetEditorDialogState
     final bool ok;
     if (widget.existingSet == null) {
       ok = controller.addSetToExercise(
-        workoutExerciseId: widget.workoutExerciseId,
+        workoutExerciseId: widget.workoutExercise.id,
         weightKg: weight!,
         reps: reps!,
         rpe: rpe,
         notes: notes,
+        setType: _setType,
+        weightEntryMode: _weightEntryMode,
+        durationSeconds: durationSeconds,
+        distanceKm: isCardio ? parseOpt(_distanceController) : null,
+        inclinePercent: isCardio ? parseOpt(_inclineController) : null,
+        speedKmh: isCardio ? parseOpt(_speedController) : null,
+        estimatedCaloriesKcal: isCardio ? parseOpt(_caloriesController) : null,
+        isAssisted: _isAssisted,
       );
     } else {
       ok = controller.updateSetInExercise(
-        workoutExerciseId: widget.workoutExerciseId,
+        workoutExerciseId: widget.workoutExercise.id,
         setId: widget.existingSet!.id,
         weightKg: weight!,
         reps: reps!,
         rpe: rpe,
         notes: notes,
+        setType: _setType,
+        weightEntryMode: _weightEntryMode,
+        durationSeconds: durationSeconds,
+        distanceKm: isCardio ? parseOpt(_distanceController) : null,
+        inclinePercent: isCardio ? parseOpt(_inclineController) : null,
+        speedKmh: isCardio ? parseOpt(_speedController) : null,
+        estimatedCaloriesKcal: isCardio ? parseOpt(_caloriesController) : null,
+        isAssisted: _isAssisted,
       );
     }
 
@@ -892,6 +1169,17 @@ class _WorkoutSetEditorDialogState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isTr = Localizations.localeOf(context).languageCode == 'tr';
+    final isCardio = _mode == ExerciseTrackingMode.cardio;
+    final isTimed = _mode == ExerciseTrackingMode.timedIsometric;
+    final isDumbbell = _mode == ExerciseTrackingMode.dumbbellPerHand;
+    final isBarbell = _mode == ExerciseTrackingMode.barbellTotal;
+    final isBodyweight = _mode == ExerciseTrackingMode.bodyweight ||
+        _mode == ExerciseTrackingMode.weightedBodyweight;
+    final parsedWeight = double.tryParse(
+          _weightController.text.trim().replaceAll(',', '.'),
+        ) ??
+        0.0;
 
     return AlertDialog(
       title: Text(
@@ -902,40 +1190,250 @@ class _WorkoutSetEditorDialogState
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
-              key: const ValueKey('set_editor_weight_input'),
-              controller: _weightController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+            // Set Type Selector (W / Normal / D / F)
+            if (!isCardio) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final entry in [
+                    (WorkoutSetType.warmup, isTr ? 'Isınma (W)' : 'Warmup (W)'),
+                    (WorkoutSetType.normal, 'Normal'),
+                    (WorkoutSetType.dropSet, 'Drop (D)'),
+                    (WorkoutSetType.failure, isTr ? 'Tükeniş (F)' : 'Failure (F)'),
+                  ])
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(entry.$2, style: const TextStyle(fontSize: 11)),
+                      selected: _setType == entry.$1,
+                      onSelected: (_) => setState(() => _setType = entry.$1),
+                    ),
+                ],
               ),
-              decoration: InputDecoration(
-                labelText: l10n.workoutWeightKgLabel,
-                isDense: true,
+              const SizedBox(height: 10),
+            ],
+
+            if (isCardio) ...[
+              TextField(
+                key: const ValueKey('set_editor_cardio_duration_input'),
+                controller: _durationController,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: isTr ? 'Süre (dk)' : 'Duration (min)',
+                  suffixText: isTr ? 'dk' : 'min',
+                  isDense: true,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const ValueKey('set_editor_reps_input'),
-              controller: _repsController,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: l10n.workoutRepsLabel,
-                isDense: true,
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _distanceController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: isTr ? 'Mesafe (km)' : 'Distance (km)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _inclineController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: isTr ? 'Eğim (%)' : 'Incline (%)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const ValueKey('set_editor_rpe_input'),
-              controller: _rpeController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _speedController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: isTr ? 'Hız (km/s)' : 'Speed (km/h)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _caloriesController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: isTr ? 'Tahmini kcal' : 'Est. kcal',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              decoration: InputDecoration(
-                labelText: l10n.workoutRpeLabel,
-                isDense: true,
+            ] else if (isTimed) ...[
+              TextField(
+                key: const ValueKey('set_editor_timed_duration_input'),
+                controller: _durationController,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: isTr ? 'Süre (saniye)' : 'Duration (seconds)',
+                  suffixText: isTr ? 'sn' : 's',
+                  isDense: true,
+                ),
               ),
-            ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('set_editor_weight_input'),
+                controller: _weightController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: isTr
+                      ? 'Ek Ağırlık (kg, opsiyonel)'
+                      : 'Added Weight (kg, optional)',
+                  isDense: true,
+                ),
+              ),
+            ] else ...[
+              if (isDumbbell) ...[
+                SegmentedButton<WeightEntryMode>(
+                  segments: [
+                    ButtonSegment<WeightEntryMode>(
+                      value: WeightEntryMode.perHand,
+                      label: Text(isTr ? 'Tek El' : 'Per Hand'),
+                    ),
+                    ButtonSegment<WeightEntryMode>(
+                      value: WeightEntryMode.total,
+                      label: Text(isTr ? 'Toplam' : 'Total'),
+                    ),
+                  ],
+                  selected: {_weightEntryMode},
+                  onSelectionChanged: (sel) =>
+                      setState(() => _weightEntryMode = sel.first),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (isBodyweight) ...[
+                SegmentedButton<bool>(
+                  segments: [
+                    ButtonSegment<bool>(
+                      value: false,
+                      label: Text(isTr ? '+ Ek Ağırlık' : '+ Added'),
+                    ),
+                    ButtonSegment<bool>(
+                      value: true,
+                      label: Text(isTr ? '- Yardım' : '- Assisted'),
+                    ),
+                  ],
+                  selected: {_isAssisted},
+                  onSelectionChanged: (sel) =>
+                      setState(() => _isAssisted = sel.first),
+                ),
+                const SizedBox(height: 10),
+              ],
+              TextField(
+                key: const ValueKey('set_editor_weight_input'),
+                controller: _weightController,
+                onChanged: (_) => setState(() {}),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: isDumbbell &&
+                          _weightEntryMode == WeightEntryMode.perHand
+                      ? (isTr ? 'Ağırlık (kg / el)' : 'Weight (kg / hand)')
+                      : l10n.workoutWeightKgLabel,
+                  helperText: isDumbbell &&
+                          _weightEntryMode == WeightEntryMode.perHand &&
+                          parsedWeight > 0
+                      ? (isTr
+                          ? 'Toplam: ${(parsedWeight * 2).toStringAsFixed(1)} kg (2×)'
+                          : 'Total: ${(parsedWeight * 2).toStringAsFixed(1)} kg (2×)')
+                      : null,
+                  isDense: true,
+                ),
+              ),
+              if (isBarbell) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        isTr ? '20 kg Olimpik' : '20 kg Olympic',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      selected: _barPresetKg == 20.0,
+                      onSelected: (_) => setState(() => _barPresetKg = 20.0),
+                    ),
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: const Text(
+                        '10 kg EZ-Bar',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                      selected: _barPresetKg == 10.0,
+                      onSelected: (_) => setState(() => _barPresetKg = 10.0),
+                    ),
+                    for (final delta in [2.5, 5.0, 10.0])
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          '+${delta % 1 == 0 ? delta.toInt() : delta}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        onPressed: () {
+                          final next = parsedWeight + delta;
+                          setState(() {
+                            _weightController.text = next.toStringAsFixed(
+                              next % 1 == 0 ? 0 : 1,
+                            );
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('set_editor_reps_input'),
+                controller: _repsController,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: l10n.workoutRepsLabel,
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('set_editor_rpe_input'),
+                controller: _rpeController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: l10n.workoutRpeLabel,
+                  isDense: true,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             TextField(
               key: const ValueKey('set_editor_notes_input'),

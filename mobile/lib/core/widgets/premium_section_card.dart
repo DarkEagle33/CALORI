@@ -30,29 +30,50 @@ class PremiumSectionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final tokens = theme.extension<CaloriThemeTokens>();
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBg = tokens?.cardSurface ?? colorScheme.surface;
 
     return Container(
       decoration: BoxDecoration(
-        color: tokens?.cardSurface ?? colorScheme.surface,
-        borderRadius: BorderRadius.circular(24),
+        color: cardBg,
+        gradient: isDark
+            ? RadialGradient(
+                center: Alignment.topLeft,
+                radius: 1.6,
+                colors: [
+                  colorScheme.primary.withValues(alpha: 0.08),
+                  cardBg,
+                ],
+              )
+            : null,
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: tokens?.borderOutline ?? colorScheme.outline,
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: tokens?.softShadow ?? Colors.black.withValues(alpha: 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        boxShadow: isDark
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ]
+            : [
+                BoxShadow(
+                  color: tokens?.softShadow ??
+                      Colors.black.withValues(alpha: 0.045),
+                  blurRadius: 18,
+                  offset: const Offset(0, 5),
+                ),
+              ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(22),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(22),
           child: Padding(
             padding: padding,
             child: Column(
@@ -304,7 +325,15 @@ class _CaloriRingPainter extends CustomPainter {
     if (progress > 0.001) {
       final sweepAngle = 2 * math.pi * progress;
       final valuePaint = Paint()
-        ..color = color
+        ..shader = SweepGradient(
+          startAngle: -math.pi / 2,
+          endAngle: -math.pi / 2 + math.max(sweepAngle, 0.05),
+          colors: [
+            color.withValues(alpha: 0.85),
+            color,
+          ],
+          transform: const GradientRotation(-math.pi / 2),
+        ).createShader(rect)
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round;

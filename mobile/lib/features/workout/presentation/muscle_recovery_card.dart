@@ -39,6 +39,7 @@ class _MuscleRecoveryHeatmapCardState extends State<MuscleRecoveryHeatmapCard> {
       MuscleGroup.glutes => isTr ? 'Kalça' : 'Glutes',
       MuscleGroup.core => isTr ? 'Karın' : 'Core',
       MuscleGroup.fullBody => isTr ? 'Tüm Vücut' : 'Full Body',
+      MuscleGroup.cardio => isTr ? 'Kardiyo' : 'Cardio',
     };
   }
 

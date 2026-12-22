@@ -2,16 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/calori_theme_palette.dart';
+import '../application/workout_controller.dart';
 import '../application/workout_program_controller.dart';
-import '../domain/exercise_guide_catalog.dart';
 import '../domain/workout_models.dart';
 import '../domain/workout_program_models.dart';
 import 'exercise_catalog_sheet.dart';
 
-/// Modal sheet enabling users to build and persist their own custom workout routine
-/// (e.g. Mon / Wed / Fri split with custom exercises and target sets/reps).
+/// Modal sheet enabling users to build or edit their own custom workout routine
+/// (e.g. Mon / Wed / Fri split with custom exercises, smart tracking inputs,
+/// per-exercise rest timers, supersets, and exercise reordering).
 class CustomProgramBuilderSheet extends ConsumerStatefulWidget {
-  const CustomProgramBuilderSheet({super.key});
+  const CustomProgramBuilderSheet({
+    super.key,
+    this.existingProgram,
+  });
+
+  /// When provided, opens in Edit mode and updates this custom program in-place.
+  final WorkoutProgram? existingProgram;
 
   @override
   ConsumerState<CustomProgramBuilderSheet> createState() =>
@@ -20,24 +27,60 @@ class CustomProgramBuilderSheet extends ConsumerStatefulWidget {
 
 class _EditableProgramDay {
   _EditableProgramDay({
+    required this.id,
     required this.name,
     required this.exercises,
   });
 
+  final String id;
   String name;
   List<WorkoutProgramExercise> exercises;
 }
 
 class _CustomProgramBuilderSheetState
     extends ConsumerState<CustomProgramBuilderSheet> {
-  final TextEditingController _nameController = TextEditingController();
-  final List<_EditableProgramDay> _days = [
-    _EditableProgramDay(name: 'Gün 1 (Pazartesi)', exercises: []),
-    _EditableProgramDay(name: 'Gün 2 (Çarşamba)', exercises: []),
-    _EditableProgramDay(name: 'Gün 3 (Cuma)', exercises: []),
-  ];
+  late final TextEditingController _nameController;
+  late final List<_EditableProgramDay> _days;
   int _selectedDayIdx = 0;
   String? _errorText;
+
+  bool get _isEditing => widget.existingProgram != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingProgram;
+    if (existing != null && existing.days.isNotEmpty) {
+      _nameController = TextEditingController(text: existing.nameTr);
+      _days = [
+        for (final day in existing.days)
+          _EditableProgramDay(
+            id: day.id,
+            name: day.nameTr,
+            exercises: List<WorkoutProgramExercise>.from(day.exercises),
+          ),
+      ];
+    } else {
+      _nameController = TextEditingController();
+      _days = [
+        _EditableProgramDay(
+          id: 'custom_day_1',
+          name: 'Gün 1 (Pazartesi)',
+          exercises: [],
+        ),
+        _EditableProgramDay(
+          id: 'custom_day_2',
+          name: 'Gün 2 (Çarşamba)',
+          exercises: [],
+        ),
+        _EditableProgramDay(
+          id: 'custom_day_3',
+          name: 'Gün 3 (Cuma)',
+          exercises: [],
+        ),
+      ];
+    }
+  }
 
   @override
   void dispose() {
@@ -50,108 +93,265 @@ class _CustomProgramBuilderSheetState
     required bool isTr,
     WorkoutProgramExercise? existing,
   }) async {
+    final trackingMode = existing?.trackingMode ?? exercise.resolvedTrackingMode;
+    final isCardio = trackingMode == ExerciseTrackingMode.cardio;
+    final isTimed = trackingMode == ExerciseTrackingMode.timedIsometric;
+    final isDumbbell = trackingMode == ExerciseTrackingMode.dumbbellPerHand;
+    final isBarbell = trackingMode == ExerciseTrackingMode.barbellTotal;
+    final isBodyweight = trackingMode == ExerciseTrackingMode.bodyweight ||
+        trackingMode == ExerciseTrackingMode.weightedBodyweight;
+
+    var entryMode = existing?.weightEntryMode ??
+        (isDumbbell ? WeightEntryMode.perHand : WeightEntryMode.total);
+    var restSeconds = existing?.restSeconds ?? exercise.defaultRestSeconds;
+
     final setsController = TextEditingController(
-      text: (existing?.targetSets ?? 3).toString(),
+      text: (existing?.targetSets ?? (isCardio ? 1 : 3)).toString(),
     );
-    final repsController = TextEditingController(
-      text: (existing?.targetRepsMin ?? 10).toString(),
+    final repsOrDurationController = TextEditingController(
+      text: isCardio
+          ? (((existing?.targetDurationSeconds ?? 1800) / 60).round()).toString()
+          : (isTimed
+              ? (existing?.targetDurationSeconds ?? 45).toString()
+              : (existing?.targetRepsMin ?? 10).toString()),
     );
     final weightController = TextEditingController(
       text: existing?.targetWeightKg != null
           ? existing!.targetWeightKg!.toStringAsFixed(
               existing.targetWeightKg! % 1 == 0 ? 0 : 1,
             )
-          : (exercise.equipment == ExerciseEquipment.bodyweight ? '0' : '20'),
+          : (isBodyweight || isTimed || isCardio
+              ? '0'
+              : (isDumbbell ? '10' : '20')),
     );
 
     final result = await showDialog<WorkoutProgramExercise>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          exercise.localizedName(isTr ? 'tr' : 'en'),
-          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('slot_config_sets_input'),
-                    controller: setsController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: isTr ? 'Set' : 'Sets',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('slot_config_reps_input'),
-                    controller: repsController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: isTr ? 'Tekrar' : 'Reps',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('slot_config_weight_input'),
-              controller: weightController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: isTr ? 'Başlangıç Ağırlığı (kg)' : 'Starting Weight (kg)',
-                suffixText: 'kg',
-                isDense: true,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(isTr ? 'İptal' : 'Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('slot_config_confirm_button'),
-            onPressed: () {
-              final sets =
-                  (int.tryParse(setsController.text.trim()) ?? 3).clamp(1, 12);
-              final reps =
-                  (int.tryParse(repsController.text.trim()) ?? 10).clamp(1, 100);
-              final weight = double.tryParse(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final parsedWeight = double.tryParse(
                 weightController.text.trim().replaceAll(',', '.'),
-              );
-              Navigator.of(ctx).pop(
-                WorkoutProgramExercise(
-                  exerciseId: exercise.id,
-                  targetSets: sets,
-                  targetRepsMin: reps,
-                  targetRepsMax: reps,
-                  restSeconds: existing?.restSeconds ?? 90,
-                  targetWeightKg: (weight != null && weight >= 0) ? weight : null,
-                  supersetGroupId: existing?.supersetGroupId,
-                ),
-              );
-            },
-            child: Text(isTr ? 'Ekle' : 'Save'),
-          ),
-        ],
+              ) ??
+              0.0;
+          return AlertDialog(
+            title: Text(
+              exercise.localizedName(isTr ? 'tr' : 'en'),
+              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (isCardio)
+                    TextField(
+                      key: const ValueKey('slot_config_reps_input'),
+                      controller: repsOrDurationController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: isTr ? 'Hedef Süre (dk)' : 'Target Duration (min)',
+                        suffixText: isTr ? 'dk' : 'min',
+                        isDense: true,
+                      ),
+                    )
+                  else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('slot_config_sets_input'),
+                            controller: setsController,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: isTr ? 'Set' : 'Sets',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('slot_config_reps_input'),
+                            controller: repsOrDurationController,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: isTimed
+                                  ? (isTr ? 'Süre (sn)' : 'Duration (s)')
+                                  : (isTr ? 'Tekrar' : 'Reps'),
+                              suffixText: isTimed ? 'sn' : null,
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (!isTimed) ...[
+                      const SizedBox(height: 12),
+                      if (isDumbbell) ...[
+                        SegmentedButton<WeightEntryMode>(
+                          segments: [
+                            ButtonSegment<WeightEntryMode>(
+                              value: WeightEntryMode.perHand,
+                              label: Text(isTr ? 'Tek El (kg/el)' : 'Per Hand'),
+                            ),
+                            ButtonSegment<WeightEntryMode>(
+                              value: WeightEntryMode.total,
+                              label: Text(isTr ? 'Toplam' : 'Total'),
+                            ),
+                          ],
+                          selected: {entryMode},
+                          onSelectionChanged: (sel) => setDialogState(() {
+                            entryMode = sel.first;
+                          }),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      TextField(
+                        key: const ValueKey('slot_config_weight_input'),
+                        controller: weightController,
+                        onChanged: (_) => setDialogState(() {}),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: isDumbbell
+                              ? (entryMode == WeightEntryMode.perHand
+                                  ? (isTr
+                                      ? 'Tek Dambıl Ağırlığı (kg / el)'
+                                      : 'Single Dumbbell Weight (kg / hand)')
+                                  : (isTr
+                                      ? 'Toplam Dambıl Ağırlığı (kg)'
+                                      : 'Total Dumbbell Weight (kg)'))
+                              : (isBodyweight
+                                  ? (isTr
+                                      ? 'Ek Ağırlık (kg, opsiyonel)'
+                                      : 'Added Weight (kg, optional)')
+                                  : (isTr
+                                      ? 'Başlangıç Ağırlığı (kg)'
+                                      : 'Starting Weight (kg)')),
+                          suffixText: isDumbbell &&
+                                  entryMode == WeightEntryMode.perHand
+                              ? 'kg/el'
+                              : 'kg',
+                          helperText: isDumbbell &&
+                                  entryMode == WeightEntryMode.perHand &&
+                                  parsedWeight > 0
+                              ? (isTr
+                                  ? 'Toplam: ${(parsedWeight * 2).toStringAsFixed(parsedWeight % 1 == 0 ? 0 : 1)} kg (2×)'
+                                  : 'Total: ${(parsedWeight * 2).toStringAsFixed(parsedWeight % 1 == 0 ? 0 : 1)} kg (2×)')
+                              : null,
+                          isDense: true,
+                        ),
+                      ),
+                      if (isBarbell) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final delta in [2.5, 5.0, 10.0])
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  '+${delta % 1 == 0 ? delta.toInt() : delta} kg',
+                                ),
+                                onPressed: () {
+                                  final next = parsedWeight + delta;
+                                  setDialogState(() {
+                                    weightController.text = next.toStringAsFixed(
+                                      next % 1 == 0 ? 0 : 1,
+                                    );
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  Text(
+                    isTr ? 'Dinlenme Süresi (Kilit Ekranı)' : 'Rest Timer (Lock Screen)',
+                    style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final sec in [45, 60, 90, 120, 180])
+                        ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text('${sec}s'),
+                          selected: restSeconds == sec,
+                          onSelected: (_) =>
+                              setDialogState(() => restSeconds = sec),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(isTr ? 'İptal' : 'Cancel'),
+              ),
+              FilledButton(
+                key: const ValueKey('slot_config_confirm_button'),
+                onPressed: () {
+                  final sets = isCardio
+                      ? 1
+                      : (int.tryParse(setsController.text.trim()) ?? 3)
+                          .clamp(1, 12);
+                  final rawSecondInput =
+                      int.tryParse(repsOrDurationController.text.trim()) ??
+                          (isCardio ? 30 : (isTimed ? 45 : 10));
+                  final reps = isCardio
+                      ? 1
+                      : (isTimed ? 1 : rawSecondInput.clamp(1, 100));
+                  final targetDurationSeconds = isCardio
+                      ? (rawSecondInput.clamp(1, 240) * 60)
+                      : (isTimed ? rawSecondInput.clamp(5, 600) : null);
+                  final weight = (isCardio || isTimed)
+                      ? 0.0
+                      : double.tryParse(
+                          weightController.text.trim().replaceAll(',', '.'),
+                        );
+                  Navigator.of(ctx).pop(
+                    WorkoutProgramExercise(
+                      exerciseId: exercise.id,
+                      targetSets: sets,
+                      targetRepsMin: reps,
+                      targetRepsMax: reps,
+                      restSeconds: restSeconds,
+                      targetWeightKg:
+                          (weight != null && weight >= 0) ? weight : null,
+                      supersetGroupId: existing?.supersetGroupId,
+                      exerciseNameTr: exercise.nameTr,
+                      exerciseNameEn: exercise.nameEn,
+                      equipment: exercise.equipment,
+                      muscleGroups: exercise.muscleGroups,
+                      trackingMode: trackingMode,
+                      weightEntryMode: entryMode,
+                      targetDurationSeconds: targetDurationSeconds,
+                    ),
+                  );
+                },
+                child: Text(isTr ? 'Kaydet' : 'Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
     setsController.dispose();
-    repsController.dispose();
+    repsOrDurationController.dispose();
     weightController.dispose();
     return result;
   }
@@ -176,6 +376,16 @@ class _CustomProgramBuilderSheetState
           targetSets: syncedSets,
         );
       }
+    });
+  }
+
+  void _moveExercise(int index, int delta) {
+    final list = _days[_selectedDayIdx].exercises;
+    final target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    setState(() {
+      final item = list.removeAt(index);
+      list.insert(target, item);
     });
   }
 
@@ -227,7 +437,8 @@ class _CustomProgramBuilderSheetState
     }
 
     final program = WorkoutProgram(
-      id: 'custom_prog_${DateTime.now().millisecondsSinceEpoch}',
+      id: widget.existingProgram?.id ??
+          'custom_prog_${DateTime.now().millisecondsSinceEpoch}',
       nameTr: name,
       nameEn: name,
       descriptionTr:
@@ -240,7 +451,7 @@ class _CustomProgramBuilderSheetState
       days: [
         for (var i = 0; i < nonEmptyDays.length; i++)
           WorkoutProgramDay(
-            id: 'custom_day_${i + 1}',
+            id: nonEmptyDays[i].id,
             nameTr: nonEmptyDays[i].name,
             nameEn: nonEmptyDays[i].name,
             focusTr: '${nonEmptyDays[i].exercises.length} Hareket',
@@ -268,6 +479,7 @@ class _CustomProgramBuilderSheetState
     final lang = Localizations.localeOf(context).languageCode;
     final isTr = lang == 'tr';
     final currentDay = _days[_selectedDayIdx];
+    final allExercises = ref.watch(workoutControllerProvider).allExercises;
 
     return SafeArea(
       child: Padding(
@@ -286,7 +498,11 @@ class _CustomProgramBuilderSheetState
                 children: [
                   Expanded(
                     child: Text(
-                      isTr ? 'Kendi Programını Oluştur' : 'Create Custom Program',
+                      _isEditing
+                          ? (isTr ? 'Programı Düzenle' : 'Edit Custom Program')
+                          : (isTr
+                              ? 'Kendi Programını Oluştur'
+                              : 'Create Custom Program'),
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -329,13 +545,14 @@ class _CustomProgramBuilderSheetState
                           onSelected: (_) => setState(() => _selectedDayIdx = i),
                         ),
                       ),
-                    if (_days.length < 6)
+                    if (_days.length < 7)
                       ActionChip(
                         avatar: const Icon(Icons.add_rounded, size: 16),
                         label: Text(isTr ? 'Gün Ekle' : 'Add Day'),
                         onPressed: () => setState(() {
                           _days.add(
                             _EditableProgramDay(
+                              id: 'custom_day_${DateTime.now().millisecondsSinceEpoch}',
                               name: isTr
                                   ? 'Gün ${_days.length + 1}'
                                   : 'Day ${_days.length + 1}',
@@ -395,10 +612,11 @@ class _CustomProgramBuilderSheetState
                       Builder(
                         builder: (context) {
                           final slot = currentDay.exercises[i];
-                          final ex =
-                              ExerciseGuideCatalog.findById(slot.exerciseId);
-                          final exName =
-                              ex?.localizedName(lang) ?? slot.exerciseId;
+                          final ex = WorkoutExerciseResolver.resolveSlot(
+                            slot,
+                            allExercises: allExercises,
+                          );
+                          final exName = ex.localizedName(lang);
                           final isLinkedWithNext = i + 1 <
                                   currentDay.exercises.length &&
                               slot.supersetGroupId != null &&
@@ -430,22 +648,19 @@ class _CustomProgramBuilderSheetState
                               children: [
                                 Expanded(
                                   child: InkWell(
-                                    onTap: ex != null
-                                        ? () async {
-                                            final updated =
-                                                await _showExerciseConfigDialog(
-                                              exercise: ex,
-                                              isTr: isTr,
-                                              existing: slot,
-                                            );
-                                            if (updated != null && mounted) {
-                                              setState(() {
-                                                currentDay.exercises[i] =
-                                                    updated;
-                                              });
-                                            }
-                                          }
-                                        : null,
+                                    onTap: () async {
+                                      final updated =
+                                          await _showExerciseConfigDialog(
+                                        exercise: ex,
+                                        isTr: isTr,
+                                        existing: slot,
+                                      );
+                                      if (updated != null && mounted) {
+                                        setState(() {
+                                          currentDay.exercises[i] = updated;
+                                        });
+                                      }
+                                    },
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -486,6 +701,24 @@ class _CustomProgramBuilderSheetState
                                     ),
                                   ),
                                 ),
+                                if (i > 0)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => _moveExercise(i, -1),
+                                    icon: const Icon(
+                                      Icons.arrow_upward_rounded,
+                                      size: 16,
+                                    ),
+                                  ),
+                                if (i + 1 < currentDay.exercises.length)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => _moveExercise(i, 1),
+                                    icon: const Icon(
+                                      Icons.arrow_downward_rounded,
+                                      size: 16,
+                                    ),
+                                  ),
                                 if (i + 1 < currentDay.exercises.length)
                                   IconButton(
                                     key: ValueKey('toggle_superset_btn_$i'),
@@ -548,7 +781,11 @@ class _CustomProgramBuilderSheetState
                   onPressed: () => _saveProgram(isTr),
                   icon: const Icon(Icons.check_rounded, size: 18),
                   label: Text(
-                    isTr ? 'Programı Kaydet ve Aktif Yap' : 'Save & Activate Program',
+                    _isEditing
+                        ? (isTr ? 'Değişiklikleri Kaydet' : 'Save Changes')
+                        : (isTr
+                            ? 'Programı Kaydet ve Aktif Yap'
+                            : 'Save & Activate Program'),
                   ),
                 ),
               ),

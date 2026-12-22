@@ -118,6 +118,8 @@ class ExerciseDto {
       cat = ExerciseCategory.bodyweight;
     } else if (catNormalized.contains('core')) {
       cat = ExerciseCategory.coreStability;
+    } else if (catNormalized.contains('cardio')) {
+      cat = ExerciseCategory.cardio;
     }
 
     return Exercise(

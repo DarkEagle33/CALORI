@@ -9,7 +9,6 @@ import '../../../core/notifications/workout_live_activity_service.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../companion/application/companion_controller.dart';
 import '../../companion/domain/companion_models.dart';
-import '../domain/exercise_guide_catalog.dart';
 import '../domain/remote_workout_repository.dart';
 import '../domain/workout_calculator.dart';
 import '../domain/workout_models.dart';
@@ -28,9 +27,10 @@ class WorkoutDashboardState {
     this.selectedMuscleFilter,
     this.selectedEquipmentFilter,
     required this.filteredExercises,
+    List<Exercise>? allExercises,
     this.activeSession,
     this.restEndTime,
-  });
+  }) : allExercises = allExercises ?? filteredExercises;
 
   final String referenceDateKey;
   final List<WorkoutSession> completedSessions;
@@ -40,6 +40,9 @@ class WorkoutDashboardState {
   final MuscleGroup? selectedMuscleFilter;
   final ExerciseEquipment? selectedEquipmentFilter;
   final List<Exercise> filteredExercises;
+  /// Unfiltered catalog snapshot kept separate from [filteredExercises] so
+  /// program exercise resolution never breaks when search/filter chips are active.
+  final List<Exercise> allExercises;
   final WorkoutSession? activeSession;
   final DateTime? restEndTime;
 
@@ -64,6 +67,7 @@ class WorkoutDashboardState {
     ExerciseEquipment? selectedEquipmentFilter,
     bool clearEquipmentFilter = false,
     List<Exercise>? filteredExercises,
+    List<Exercise>? allExercises,
     WorkoutSession? activeSession,
     bool clearActiveSession = false,
     DateTime? restEndTime,
@@ -82,6 +86,7 @@ class WorkoutDashboardState {
           ? null
           : (selectedEquipmentFilter ?? this.selectedEquipmentFilter),
       filteredExercises: filteredExercises ?? this.filteredExercises,
+      allExercises: allExercises ?? this.allExercises,
       activeSession:
           clearActiveSession ? null : (activeSession ?? this.activeSession),
       restEndTime:
@@ -124,7 +129,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
       case DeviceLocalNotificationService.actionNextExercise:
         skipToNextActiveExercise();
       case WorkoutLiveActivityPort.actionRestStart:
-        startRestTimer(seconds: defaultRestSeconds);
+        startRestTimer(seconds: _activeExerciseRestSeconds());
       case WorkoutLiveActivityPort.actionRestAdd30:
         extendRestTimer(30);
       case WorkoutLiveActivityPort.actionRestSkip:
@@ -186,8 +191,20 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
       personalRecords: WorkoutCalculator.calculatePersonalRecords(sessions),
       catalogSearchQuery: '',
       filteredExercises: exercises,
+      allExercises: exercises,
       activeSession: active,
     );
+  }
+
+  int _activeExerciseRestSeconds() {
+    final session = state.activeSession;
+    if (session == null) return defaultRestSeconds;
+    for (final we in session.exercises) {
+      if (we.sets.any((s) => !s.isCompleted)) {
+        return we.effectiveRestSeconds;
+      }
+    }
+    return defaultRestSeconds;
   }
 
   Future<void> _saveActiveSession(WorkoutSession? session) async {
@@ -301,22 +318,36 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     final plannedExercises = <WorkoutExercise>[];
 
     for (final slot in day.exercises) {
-      final ex = ExerciseGuideCatalog.findById(slot.exerciseId) ??
-          state.filteredExercises.cast<Exercise?>().firstWhere(
-                (e) => e?.id == slot.exerciseId,
-                orElse: () => null,
-              );
-      if (ex == null) continue;
+      final ex = WorkoutExerciseResolver.resolveSlot(
+        slot,
+        allExercises: state.allExercises,
+      );
 
       final advice = ProgressiveOverloadAdvisor.evaluate(
         exercise: ex,
         completedSessions: state.completedSessions,
         targetRepsMax: slot.targetRepsMax,
       );
+      final mode = slot.trackingMode ?? ex.resolvedTrackingMode;
       final defaultWeight = slot.targetWeightKg ??
           advice.suggestedWeightKg ??
-          (ex.equipment == ExerciseEquipment.bodyweight ? 0.0 : 20.0);
-      final defaultReps = advice.suggestedReps ?? slot.targetRepsMin;
+          (mode == ExerciseTrackingMode.bodyweight ||
+                  mode == ExerciseTrackingMode.timedIsometric ||
+                  mode == ExerciseTrackingMode.cardio
+              ? 0.0
+              : (mode == ExerciseTrackingMode.dumbbellPerHand ? 10.0 : 20.0));
+      final defaultReps = mode == ExerciseTrackingMode.cardio
+          ? 1
+          : (advice.suggestedReps ?? slot.targetRepsMin);
+      final entryMode = slot.weightEntryMode ??
+          (mode == ExerciseTrackingMode.dumbbellPerHand
+              ? WeightEntryMode.perHand
+              : WeightEntryMode.total);
+      final defaultDurationSeconds = mode == ExerciseTrackingMode.cardio
+          ? (slot.targetDurationSeconds ?? 1800)
+          : (mode == ExerciseTrackingMode.timedIsometric
+              ? (slot.targetDurationSeconds ?? 45)
+              : null);
 
       final sets = <WorkoutSet>[
         for (var i = 0; i < slot.targetSets; i++)
@@ -325,8 +356,10 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
             setNumber: i + 1,
             weightKg: defaultWeight,
             reps: defaultReps,
-            rpe: 8.0,
+            rpe: mode == ExerciseTrackingMode.cardio ? null : 8.0,
             isCompleted: false,
+            weightEntryMode: entryMode,
+            durationSeconds: defaultDurationSeconds,
           ),
       ];
 
@@ -336,6 +369,8 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
           exercise: ex,
           sets: sets,
           supersetGroupId: slot.supersetGroupId,
+          restSeconds: slot.restSeconds,
+          weightEntryMode: entryMode,
         ),
       );
     }
@@ -371,19 +406,31 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     final session = state.activeSession;
     if (session == null) return;
 
+    final mode = exercise.resolvedTrackingMode;
+    final entryMode = mode == ExerciseTrackingMode.dumbbellPerHand
+        ? WeightEntryMode.perHand
+        : WeightEntryMode.total;
     final newWorkoutExercise = WorkoutExercise(
       id: _nextId('we'),
       exercise: exercise,
+      restSeconds: exercise.defaultRestSeconds,
+      weightEntryMode: entryMode,
       sets: [
         WorkoutSet(
           id: _nextId('set'),
           setNumber: 1,
-          weightKg: exercise.equipment == ExerciseEquipment.bodyweight
+          weightKg: mode == ExerciseTrackingMode.bodyweight ||
+                  mode == ExerciseTrackingMode.timedIsometric ||
+                  mode == ExerciseTrackingMode.cardio
               ? 0.0
-              : 20.0,
-          reps: 10,
-          rpe: 7.5,
+              : (mode == ExerciseTrackingMode.dumbbellPerHand ? 10.0 : 20.0),
+          reps: mode == ExerciseTrackingMode.cardio ? 1 : 10,
+          rpe: mode == ExerciseTrackingMode.cardio ? null : 7.5,
           isCompleted: false,
+          weightEntryMode: entryMode,
+          durationSeconds: mode == ExerciseTrackingMode.cardio
+              ? 1800
+              : (mode == ExerciseTrackingMode.timedIsometric ? 45 : null),
         ),
       ],
     );
@@ -509,11 +556,20 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     required int reps,
     double? rpe,
     String? notes,
+    WorkoutSetType setType = WorkoutSetType.normal,
+    WeightEntryMode? weightEntryMode,
+    int? durationSeconds,
+    double? distanceKm,
+    double? inclinePercent,
+    double? speedKmh,
+    double? estimatedCaloriesKcal,
+    bool isAssisted = false,
   }) {
     final session = state.activeSession;
     if (session == null) return false;
+    final hasDuration = durationSeconds != null && durationSeconds > 0;
     if (!WorkoutCalculator.isValidWeightKg(weightKg) ||
-        !WorkoutCalculator.isValidReps(reps) ||
+        (!WorkoutCalculator.isValidReps(reps) && !(hasDuration && reps >= 0)) ||
         !WorkoutCalculator.isValidRpe(rpe)) {
       return false;
     }
@@ -531,6 +587,14 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
         rpe: rpe,
         isCompleted: false,
         notes: notes,
+        setType: setType,
+        weightEntryMode: weightEntryMode ?? workoutExercise.effectiveWeightEntryMode,
+        durationSeconds: durationSeconds,
+        distanceKm: distanceKm,
+        inclinePercent: inclinePercent,
+        speedKmh: speedKmh,
+        estimatedCaloriesKcal: estimatedCaloriesKcal,
+        isAssisted: isAssisted,
       );
       return workoutExercise.copyWith(sets: [...workoutExercise.sets, newSet]);
     }).toList(growable: false);
@@ -549,11 +613,20 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     required int reps,
     double? rpe,
     String? notes,
+    WorkoutSetType? setType,
+    WeightEntryMode? weightEntryMode,
+    int? durationSeconds,
+    double? distanceKm,
+    double? inclinePercent,
+    double? speedKmh,
+    double? estimatedCaloriesKcal,
+    bool? isAssisted,
   }) {
     final session = state.activeSession;
     if (session == null) return false;
+    final hasDuration = durationSeconds != null && durationSeconds > 0;
     if (!WorkoutCalculator.isValidWeightKg(weightKg) ||
-        !WorkoutCalculator.isValidReps(reps) ||
+        (!WorkoutCalculator.isValidReps(reps) && !(hasDuration && reps >= 0)) ||
         !WorkoutCalculator.isValidRpe(rpe)) {
       return false;
     }
@@ -564,14 +637,21 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
       }
       final updatedSets = workoutExercise.sets.map((s) {
         if (s.id != setId) return s;
-        return WorkoutSet(
-          id: s.id,
-          setNumber: s.setNumber,
+        return s.copyWith(
           weightKg: weightKg,
           reps: reps,
           rpe: rpe,
-          isCompleted: s.isCompleted,
+          clearRpe: rpe == null,
           notes: notes,
+          setType: setType ?? s.setType,
+          weightEntryMode: weightEntryMode ?? s.weightEntryMode,
+          durationSeconds: durationSeconds ?? s.durationSeconds,
+          distanceKm: distanceKm ?? s.distanceKm,
+          inclinePercent: inclinePercent ?? s.inclinePercent,
+          speedKmh: speedKmh ?? s.speedKmh,
+          estimatedCaloriesKcal:
+              estimatedCaloriesKcal ?? s.estimatedCaloriesKcal,
+          isAssisted: isAssisted ?? s.isAssisted,
         );
       }).toList(growable: false);
       return workoutExercise.copyWith(sets: updatedSets);
@@ -581,6 +661,46 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     _saveActiveSession(updatedSession);
     state = state.copyWith(activeSession: updatedSession);
     return true;
+  }
+
+  /// Updates the per-exercise rest timer duration (synced to Lock Screen).
+  void setExerciseRestSeconds({
+    required String workoutExerciseId,
+    required int restSeconds,
+  }) {
+    final session = state.activeSession;
+    if (session == null) return;
+    final clamped = restSeconds.clamp(15, 600);
+    final updatedExercises = session.exercises
+        .map((we) => we.id == workoutExerciseId
+            ? we.copyWith(restSeconds: clamped)
+            : we)
+        .toList(growable: false);
+    final updatedSession = session.copyWith(exercises: updatedExercises);
+    _saveActiveSession(updatedSession);
+    state = state.copyWith(activeSession: updatedSession);
+  }
+
+  /// Toggles Tek El (`perHand`) vs Toplam (`total`) weight mode for an exercise.
+  void setExerciseWeightEntryMode({
+    required String workoutExerciseId,
+    required WeightEntryMode mode,
+  }) {
+    final session = state.activeSession;
+    if (session == null) return;
+    final updatedExercises = session.exercises.map((we) {
+      if (we.id != workoutExerciseId) return we;
+      return we.copyWith(
+        weightEntryMode: mode,
+        sets: we.sets
+            .map((s) => s.copyWith(weightEntryMode: mode))
+            .toList(growable: false),
+      );
+    }).toList(growable: false);
+    final updatedSession = session.copyWith(exercises: updatedExercises);
+    _saveActiveSession(updatedSession);
+    state = state.copyWith(activeSession: updatedSession);
+    _syncLockScreenPanel();
   }
 
   /// Toggles a set's completion status. Never marks invalid sets as completed.
@@ -593,6 +713,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
 
     WorkoutSet? toggledSet;
     Exercise? parentExercise;
+    int toggledRestSeconds = defaultRestSeconds;
     String? supersetGroupId;
 
     final firstPass = session.exercises.map((workoutExercise) {
@@ -600,6 +721,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
         return workoutExercise;
       }
       parentExercise = workoutExercise.exercise;
+      toggledRestSeconds = workoutExercise.effectiveRestSeconds;
       supersetGroupId = workoutExercise.supersetGroupId;
       final updatedSets = workoutExercise.sets.map((s) {
         if (s.id != setId) return s;
@@ -640,7 +762,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
     final nextRestEnd = (toggledSet != null &&
             toggledSet!.isCompleted &&
             hasRemainingSets)
-        ? DateTime.now().add(const Duration(seconds: defaultRestSeconds))
+        ? DateTime.now().add(Duration(seconds: toggledRestSeconds))
         : null;
     state = state.copyWith(
       activeSession: updatedSession,
@@ -769,6 +891,9 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
       endTime: session.startTime.add(Duration(minutes: duration)),
       durationMinutes: duration,
       notes: notesOverride ?? session.notes,
+      healthDeduplicationId: session.containsCardio
+          ? (session.healthDeduplicationId ?? 'calori_cardio_${session.id}')
+          : session.healthDeduplicationId,
       isCompleted: true,
     );
 
@@ -967,12 +1092,30 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
 
       totalSets = activeEx.sets.length;
       currentSetNum = nextSet.setNumber;
-      final weightStr = nextSet.weightKg > 0
-          ? '${nextSet.weightKg.toStringAsFixed(nextSet.weightKg % 1 == 0 ? 0 : 1)} kg × '
-          : '';
-      detailText = isTr
-          ? '$weightStr${nextSet.reps} tekrar'
-          : '$weightStr${nextSet.reps} reps';
+      final trackingMode = activeEx.exercise.resolvedTrackingMode;
+      if (trackingMode == ExerciseTrackingMode.cardio) {
+        final mins = ((nextSet.durationSeconds ?? 1800) / 60).round();
+        final distStr = nextSet.distanceKm != null && nextSet.distanceKm! > 0
+            ? ' • ${nextSet.distanceKm!.toStringAsFixed(1)} km'
+            : '';
+        detailText = isTr
+            ? '$mins dk$distStr • Kardiyo'
+            : '$mins min$distStr • Cardio';
+      } else if (trackingMode == ExerciseTrackingMode.timedIsometric) {
+        final secs = nextSet.durationSeconds ?? 45;
+        detailText = isTr ? '$secs sn süre' : '${secs}s hold';
+      } else {
+        final unitSuffix =
+            nextSet.weightEntryMode == WeightEntryMode.perHand
+                ? (isTr ? ' kg/el × ' : ' kg/hand × ')
+                : ' kg × ';
+        final weightStr = nextSet.weightKg > 0
+            ? '${nextSet.weightKg.toStringAsFixed(nextSet.weightKg % 1 == 0 ? 0 : 1)}$unitSuffix'
+            : '';
+        detailText = isTr
+            ? '$weightStr${nextSet.reps} tekrar'
+            : '$weightStr${nextSet.reps} reps';
+      }
     }
 
     final restEnd = (!isFinished && state.isResting) ? state.restEndTime : null;
@@ -1109,6 +1252,7 @@ class WorkoutController extends StateNotifier<WorkoutDashboardState> {
 
       state = state.copyWith(
         filteredExercises: exercises,
+        allExercises: exercises,
         completedSessions: sessions,
         weeklySummary: weeklySummary,
         personalRecords: prs,

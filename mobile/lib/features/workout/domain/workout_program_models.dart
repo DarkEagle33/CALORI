@@ -1,6 +1,120 @@
 import 'package:flutter/foundation.dart';
 
+import 'exercise_guide_catalog.dart';
 import 'workout_models.dart';
+
+/// 4-tier deterministic resolver for [WorkoutProgramExercise] slots so custom
+/// programs never render raw UUIDs/slugs and never silently drop exercises.
+abstract final class WorkoutExerciseResolver {
+  static String _normalizeName(String input) {
+    return input
+        .toLowerCase()
+        .replaceAll(RegExp(r'\([^)]*\)'), '')
+        .replaceAll('İ', 'i')
+        .replaceAll('ı', 'i')
+        .replaceAll('ğ', 'g')
+        .replaceAll('ü', 'u')
+        .replaceAll('ş', 's')
+        .replaceAll('ö', 'o')
+        .replaceAll('ç', 'c')
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .trim();
+  }
+
+  static String _humanizeId(String id) {
+    final cleaned = id
+        .replaceFirst(RegExp(r'^ex_'), '')
+        .replaceAll('_', ' ')
+        .replaceAll('-', ' ')
+        .trim();
+    if (cleaned.isEmpty) return 'Exercise';
+    return cleaned
+        .split(RegExp(r'\s+'))
+        .map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
+  }
+
+  /// Resolves [slot] via:
+  /// 1) [ExerciseGuideCatalog.findById]
+  /// 2) Unfiltered [allExercises] by ID
+  /// 3) Normalized name match across catalog + [allExercises]
+  /// 4) Synthetic [Exercise] constructed from persisted snapshot fields
+  static Exercise resolveSlot(
+    WorkoutProgramExercise slot, {
+    Iterable<Exercise> allExercises = const [],
+  }) {
+    // Tier 1: Rich local guide catalog by ID
+    final fromCatalog = ExerciseGuideCatalog.findById(slot.exerciseId);
+    if (fromCatalog != null) return fromCatalog;
+
+    // Tier 2: Unfiltered repository exercises by ID
+    for (final ex in allExercises) {
+      if (ex.id == slot.exerciseId) return ex;
+    }
+
+    // Tier 3: Normalized name match using persisted snapshot names
+    final candidateNames = <String>{
+      if (slot.exerciseNameEn != null && slot.exerciseNameEn!.trim().isNotEmpty)
+        _normalizeName(slot.exerciseNameEn!),
+      if (slot.exerciseNameTr != null && slot.exerciseNameTr!.trim().isNotEmpty)
+        _normalizeName(slot.exerciseNameTr!),
+    }..removeWhere((s) => s.isEmpty);
+
+    if (candidateNames.isNotEmpty) {
+      for (final ex in ExerciseGuideCatalog.richExerciseCatalog) {
+        if (candidateNames.contains(_normalizeName(ex.nameEn)) ||
+            candidateNames.contains(_normalizeName(ex.nameTr))) {
+          return ex;
+        }
+      }
+      for (final ex in allExercises) {
+        if (candidateNames.contains(_normalizeName(ex.nameEn)) ||
+            candidateNames.contains(_normalizeName(ex.nameTr))) {
+          return ex;
+        }
+      }
+    }
+
+    // Tier 4: Synthetic Exercise from saved snapshot (never null, never raw UUID)
+    final looksLikeUuid = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    ).hasMatch(slot.exerciseId.trim());
+    final fallbackTitle = looksLikeUuid ? 'Custom Exercise' : _humanizeId(slot.exerciseId);
+    final nameTr = (slot.exerciseNameTr != null && slot.exerciseNameTr!.trim().isNotEmpty)
+        ? slot.exerciseNameTr!.trim()
+        : (slot.exerciseNameEn != null && slot.exerciseNameEn!.trim().isNotEmpty
+            ? slot.exerciseNameEn!.trim()
+            : (looksLikeUuid ? 'Özel Hareket' : fallbackTitle));
+    final nameEn = (slot.exerciseNameEn != null && slot.exerciseNameEn!.trim().isNotEmpty)
+        ? slot.exerciseNameEn!.trim()
+        : (slot.exerciseNameTr != null && slot.exerciseNameTr!.trim().isNotEmpty
+            ? slot.exerciseNameTr!.trim()
+            : fallbackTitle);
+    final equipment = slot.equipment ?? ExerciseEquipment.machine;
+    final muscles = (slot.muscleGroups != null && slot.muscleGroups!.isNotEmpty)
+        ? slot.muscleGroups!
+        : const [MuscleGroup.fullBody];
+    final category = slot.trackingMode == ExerciseTrackingMode.cardio ||
+            muscles.contains(MuscleGroup.cardio)
+        ? ExerciseCategory.cardio
+        : (equipment == ExerciseEquipment.bodyweight
+            ? ExerciseCategory.bodyweight
+            : ExerciseCategory.compound);
+
+    return Exercise(
+      id: slot.exerciseId,
+      nameEn: nameEn,
+      nameTr: nameTr,
+      muscleGroups: muscles,
+      equipment: equipment,
+      category: category,
+      instructionsEn: 'Perform with controlled form and full range of motion.',
+      instructionsTr: 'Kontrollü form ve tam hareket açıklığıyla uygula.',
+      trackingMode: slot.trackingMode,
+      isDevelopmentMockData: false,
+    );
+  }
+}
 
 /// A planned exercise slot inside a workout program day.
 @immutable
@@ -13,6 +127,13 @@ class WorkoutProgramExercise {
     this.restSeconds = 90,
     this.targetWeightKg,
     this.supersetGroupId,
+    this.exerciseNameTr,
+    this.exerciseNameEn,
+    this.equipment,
+    this.muscleGroups,
+    this.trackingMode,
+    this.weightEntryMode,
+    this.targetDurationSeconds,
   });
 
   final String exerciseId;
@@ -22,13 +143,30 @@ class WorkoutProgramExercise {
   final int restSeconds;
   final double? targetWeightKg;
   final String? supersetGroupId;
+  final String? exerciseNameTr;
+  final String? exerciseNameEn;
+  final ExerciseEquipment? equipment;
+  final List<MuscleGroup>? muscleGroups;
+  final ExerciseTrackingMode? trackingMode;
+  final WeightEntryMode? weightEntryMode;
+  final int? targetDurationSeconds;
 
   String get repRangeLabel {
+    if (trackingMode == ExerciseTrackingMode.cardio) {
+      final mins = ((targetDurationSeconds ?? (targetRepsMin * 60)) / 60).round();
+      return '$mins dk';
+    }
+    if (trackingMode == ExerciseTrackingMode.timedIsometric) {
+      final secs = targetDurationSeconds ?? targetRepsMin;
+      return '$targetSets×${secs}sn';
+    }
     final reps = targetRepsMin == targetRepsMax
         ? '$targetSets×$targetRepsMin'
         : '$targetSets×$targetRepsMin–$targetRepsMax';
     if (targetWeightKg != null && targetWeightKg! > 0) {
-      return '$reps • ${targetWeightKg!.toStringAsFixed(targetWeightKg! % 1 == 0 ? 0 : 1)} kg';
+      final wStr = targetWeightKg!.toStringAsFixed(targetWeightKg! % 1 == 0 ? 0 : 1);
+      final suffix = weightEntryMode == WeightEntryMode.perHand ? ' kg/el' : ' kg';
+      return '$reps • $wStr$suffix';
     }
     return reps;
   }
@@ -43,6 +181,13 @@ class WorkoutProgramExercise {
     bool clearTargetWeight = false,
     String? supersetGroupId,
     bool clearSupersetGroup = false,
+    String? exerciseNameTr,
+    String? exerciseNameEn,
+    ExerciseEquipment? equipment,
+    List<MuscleGroup>? muscleGroups,
+    ExerciseTrackingMode? trackingMode,
+    WeightEntryMode? weightEntryMode,
+    int? targetDurationSeconds,
   }) {
     return WorkoutProgramExercise(
       exerciseId: exerciseId ?? this.exerciseId,
@@ -55,6 +200,14 @@ class WorkoutProgramExercise {
       supersetGroupId: clearSupersetGroup
           ? null
           : (supersetGroupId ?? this.supersetGroupId),
+      exerciseNameTr: exerciseNameTr ?? this.exerciseNameTr,
+      exerciseNameEn: exerciseNameEn ?? this.exerciseNameEn,
+      equipment: equipment ?? this.equipment,
+      muscleGroups: muscleGroups ?? this.muscleGroups,
+      trackingMode: trackingMode ?? this.trackingMode,
+      weightEntryMode: weightEntryMode ?? this.weightEntryMode,
+      targetDurationSeconds:
+          targetDurationSeconds ?? this.targetDurationSeconds,
     );
   }
 
@@ -66,9 +219,31 @@ class WorkoutProgramExercise {
         'restSeconds': restSeconds,
         if (targetWeightKg != null) 'targetWeightKg': targetWeightKg,
         if (supersetGroupId != null) 'supersetGroupId': supersetGroupId,
+        if (exerciseNameTr != null) 'exerciseNameTr': exerciseNameTr,
+        if (exerciseNameEn != null) 'exerciseNameEn': exerciseNameEn,
+        if (equipment != null) 'equipment': equipment!.name,
+        if (muscleGroups != null && muscleGroups!.isNotEmpty)
+          'muscleGroups': muscleGroups!.map((m) => m.name).toList(growable: false),
+        if (trackingMode != null) 'trackingMode': trackingMode!.name,
+        if (weightEntryMode != null) 'weightEntryMode': weightEntryMode!.name,
+        if (targetDurationSeconds != null)
+          'targetDurationSeconds': targetDurationSeconds,
       };
 
+  static T? _enumByName<T extends Enum>(List<T> values, Object? raw) {
+    if (raw is! String || raw.isEmpty) return null;
+    for (final v in values) {
+      if (v.name == raw) return v;
+    }
+    return null;
+  }
+
   factory WorkoutProgramExercise.fromJson(Map<String, dynamic> json) {
+    final rawMuscles = json['muscleGroups'] as List<dynamic>?;
+    final parsedMuscles = rawMuscles
+        ?.map((m) => _enumByName(MuscleGroup.values, m))
+        .whereType<MuscleGroup>()
+        .toList(growable: false);
     return WorkoutProgramExercise(
       exerciseId: json['exerciseId'] as String? ?? 'ex_barbell_bench_press',
       targetSets: (json['targetSets'] as num?)?.toInt() ?? 3,
@@ -77,6 +252,17 @@ class WorkoutProgramExercise {
       restSeconds: (json['restSeconds'] as num?)?.toInt() ?? 90,
       targetWeightKg: (json['targetWeightKg'] as num?)?.toDouble(),
       supersetGroupId: json['supersetGroupId'] as String?,
+      exerciseNameTr: json['exerciseNameTr'] as String?,
+      exerciseNameEn: json['exerciseNameEn'] as String?,
+      equipment: _enumByName(ExerciseEquipment.values, json['equipment']),
+      muscleGroups:
+          (parsedMuscles != null && parsedMuscles.isNotEmpty) ? parsedMuscles : null,
+      trackingMode:
+          _enumByName(ExerciseTrackingMode.values, json['trackingMode']),
+      weightEntryMode:
+          _enumByName(WeightEntryMode.values, json['weightEntryMode']),
+      targetDurationSeconds:
+          (json['targetDurationSeconds'] as num?)?.toInt(),
     );
   }
 }
